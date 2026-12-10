@@ -17,6 +17,9 @@ export interface ChurchCounts {
     active: number;
     suspended: number;
     pending: number;
+    /** RA members only: what the bulk activate/suspend actions act on. */
+    raActive: number;
+    raSuspended: number;
 }
 export interface MemberStats {
     total: number;
@@ -35,7 +38,17 @@ export function tally(rows: Slim[]): MemberStats {
         byStatus[r.status] = (byStatus[r.status] ?? 0) + 1;
         let c = churches.get(r.churchId);
         if (!c) {
-            c = { churchId: r.churchId, total: 0, ra: 0, churchAdmins: 0, active: 0, suspended: 0, pending: 0 };
+            c = {
+                churchId: r.churchId,
+                total: 0,
+                ra: 0,
+                churchAdmins: 0,
+                active: 0,
+                suspended: 0,
+                pending: 0,
+                raActive: 0,
+                raSuspended: 0,
+            };
             churches.set(r.churchId, c);
         }
         c.total += 1;
@@ -44,6 +57,8 @@ export function tally(rows: Slim[]): MemberStats {
         if (r.status === 'ACTIVE') c.active += 1;
         if (r.status === 'SUSPENDED') c.suspended += 1;
         if (r.status === 'PENDING_ACTIVATION') c.pending += 1;
+        if (r.role === 'RA' && r.status === 'ACTIVE') c.raActive += 1;
+        if (r.role === 'RA' && r.status === 'SUSPENDED') c.raSuspended += 1;
     }
     return { total: rows.length, byRole, byStatus, byChurch: [...churches.values()] };
 }
