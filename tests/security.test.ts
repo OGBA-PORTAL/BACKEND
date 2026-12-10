@@ -149,4 +149,10 @@ describe('P7: first-login password change', () => {
             .send({ newPassword: 'brandnew1' });
         expect(db.tables.users[1].mustChangePassword).toBe(true);
     });
+    it('an admin can set a password the member keeps (no forced change)', async () => {
+        await request(asUser({ id: 'a1', role: 'CHURCH_ADMIN', churchId: 'c1' }))
+            .patch('/users/u2/reset')
+            .send({ newPassword: 'brandnew1', mustChange: false });
+        expect(db.tables.users[1].mustChangePassword).toBe(false);
+    });
 });

@@ -442,7 +442,7 @@ export const updateUserAdmin = catchAsync(async (req: Request, res: Response, ne
 // PATCH /users/:id/force-password-reset — Admin: Force change a user's password
 export const forceResetPassword = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     const { id } = req.params;
-    const { newPassword } = req.body;
+    const { newPassword, mustChange = true } = req.body;
 
     if (!newPassword || newPassword.length < 6) {
         return next(new AppError('Please provide a new password with at least 6 characters.', 400));
@@ -476,7 +476,7 @@ export const forceResetPassword = catchAsync(async (req: Request, res: Response,
     // Update password
     const { error: updateError } = await supabase
         .from('users')
-        .update({ password: hashed, passwordChangedAt: new Date().toISOString(), mustChangePassword: true })
+        .update({ password: hashed, passwordChangedAt: new Date().toISOString(), mustChangePassword: mustChange })
         .eq('id', id);
 
     if (updateError) return next(new AppError(updateError.message, 500));

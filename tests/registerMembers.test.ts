@@ -69,6 +69,32 @@ describe('POST /users/members', () => {
         expect(saved.password).not.toBe(a.tempPassword);
         expect(await bcrypt.compare(a.tempPassword, saved.password)).toBe(true);
     });
+    it('a chosen password is used and not forced to change; others still get a temporary one', async () => {
+        const res = await request(as(admin))
+            .post('/members')
+            .send({
+                members: [
+                    { firstName: 'Tunde', lastName: 'Bello', password: 'lion123' },
+                    { firstName: 'Kemi', lastName: 'Ade', password: '' },
+                ],
+            });
+        expect(res.status).toBe(201);
+        const [a, b] = res.body.data.rows;
+        const chosen = db.tables.users.find((u) => u.raNumber === a.raNumber)!;
+        expect(a.chosenPassword).toBe(true);
+        expect(await bcrypt.compare('lion123', chosen.password)).toBe(true);
+        expect(chosen.mustChangePassword).toBe(false);
+        const generated = db.tables.users.find((u) => u.raNumber === b.raNumber)!;
+        expect(b.chosenPassword).toBe(false);
+        expect(generated.mustChangePassword).toBe(true);
+    });
+    it('rejects a chosen password shorter than 6 characters', async () => {
+        const res = await request(as(admin))
+            .post('/members')
+            .send({ members: [{ firstName: 'Tunde', lastName: 'Bello', password: 'abc' }] });
+        expect(res.status).toBe(400);
+        expect(db.tables.users).toHaveLength(1);
+    });
     it('a church admin can only register into their own church', async () => {
         await request(as(admin))
             .post('/members')

@@ -9,6 +9,8 @@ export interface MemberInput {
     lastName: string;
     /** Current rank: a rank id or its name (case-insensitive). Empty = no rank yet (next exam is level 1). */
     rank?: string | null;
+    /** Chosen by the church admin (min 6 characters). Omitted = a temporary password is generated. */
+    password?: string;
 }
 
 export type RowStatus = 'valid' | 'created' | 'duplicate' | 'invalid';
@@ -23,6 +25,8 @@ export interface RowResult {
     raNumber?: string;
     /** Shown ONCE, in the response that creates the account. Only the hash is stored. */
     tempPassword?: string;
+    /** True when the church admin chose the password (the member is not forced to change it). */
+    chosenPassword?: boolean;
 }
 
 /** Same person regardless of name order: "Ada Obi" == "Obi Ada". */
@@ -37,7 +41,8 @@ const HASH_PARALLEL = 10;
 
 /**
  * Registers (or, with dryRun, only checks) a batch of members for one church.
- * Members registered by an executive are ACTIVE immediately and must change their password at first login.
+ * Members registered by an executive are ACTIVE immediately. With a system-made temporary password they must change it at
+ * first login; if the church admin chose the password, it stays (they can change it any time).
  */
 export async function registerMembers(opts: {
     churchId: string;
@@ -59,7 +64,7 @@ export async function registerMembers(opts: {
     const taken = new Set((existing ?? []).map((u) => nameKey(u.firstName, u.lastName)));
 
     const rows: RowResult[] = [];
-    const toCreate: { index: number; rankId: string | null }[] = [];
+    const toCreate: { index: number; rankId: string | null; password?: string }[] = [];
 
     members.forEach((m, i) => {
         const first = m.firstName.trim();
@@ -83,20 +88,26 @@ export async function registerMembers(opts: {
         }
         taken.add(key);
         rows.push({ ...base, status: 'valid' });
-        toCreate.push({ index: rows.length - 1, rankId: rank?.id ?? null });
+        toCreate.push({ index: rows.length - 1, rankId: rank?.id ?? null, password: m.password?.trim() || undefined });
     });
 
     if (!dryRun && toCreate.length > 0) {
         // Allocate numbers one by one (atomic in Postgres), hash passwords in small parallel batches, insert once.
-        const prepared: { index: number; record: Record<string, unknown>; raNumber: string; tempPassword: string }[] =
-            [];
+        const prepared: {
+            index: number;
+            record: Record<string, unknown>;
+            raNumber: string;
+            tempPassword: string;
+            chosen: boolean;
+        }[] = [];
         for (const item of toCreate) {
             const raNumber = await generateRaNumber(churchId);
             prepared.push({
                 index: item.index,
                 raNumber,
-                tempPassword: generateTempPassword(),
-                record: { rankId: item.rankId },
+                tempPassword: item.password ?? generateTempPassword(),
+                chosen: !!item.password,
+                record: { rankId: item.rankId, mustChangePassword: !item.password },
             });
         }
         for (let i = 0; i < prepared.length; i += HASH_PARALLEL) {
@@ -116,14 +127,18 @@ export async function registerMembers(opts: {
                 churchId,
                 role: 'RA',
                 status: 'ACTIVE',
-                mustChangePassword: true,
                 status_updated_by: registeredBy,
             })),
         );
         if (error) throw new AppError('Could not save the members. Nothing was registered; please try again.', 500);
 
         for (const p of prepared) {
-            Object.assign(rows[p.index], { status: 'created', raNumber: p.raNumber, tempPassword: p.tempPassword });
+            Object.assign(rows[p.index], {
+                status: 'created',
+                raNumber: p.raNumber,
+                tempPassword: p.tempPassword,
+                chosenPassword: p.chosen,
+            });
         }
     }
 

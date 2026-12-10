@@ -39,12 +39,14 @@ export const bulkStatusBody = statusBody.extend({
 });
 export const roleBody = z.object({ role: z.enum(['RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN']) });
 export const adminEditBody = z.object({ firstName: name.optional(), lastName: name.optional(), rankId: optionalId });
-export const forcePasswordBody = z.object({ newPassword: password });
+export const forcePasswordBody = z.object({ newPassword: password, mustChange: z.boolean().default(true) });
 
 const memberRow = z.object({
     firstName: name,
     lastName: name,
     rank: z.string().trim().max(80).nullish(),
+    /** Chosen by the church admin. Left out, the system makes a temporary one the member must change. */
+    password: z.preprocess((v) => (v === '' ? undefined : v), password.optional()),
 });
 export const registerMembersBody = z.object({
     churchId: optionalId,
