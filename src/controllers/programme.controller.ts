@@ -31,7 +31,7 @@ export const listProgrammes = catchAsync(async (req: Request, res: Response) => 
     if (error) throw new AppError(error.message, 500);
 
     const ids = (programmes ?? []).map((p) => p.id);
-    const [{ data: regs }, { data: guests }] = await Promise.all([
+    const [{ data: regs }, { data: guests }, { data: teamRows }] = await Promise.all([
         ids.length
             ? supabase
                   .from('programme_registrations')
@@ -39,12 +39,17 @@ export const listProgrammes = catchAsync(async (req: Request, res: Response) => 
                   .in('programmeId', ids)
             : { data: [] },
         ids.length ? supabase.from('programme_guests').select('programmeId').in('programmeId', ids) : { data: [] },
+        ids.length ? supabase.from('programme_teams').select('programmeId').in('programmeId', ids) : { data: [] },
     ]);
     const list = (programmes ?? []).map((p) => {
         const mine = (regs ?? []).find((r) => r.programmeId === p.id && r.userId === req.user.id);
         return {
             ...p,
-            registeredCount: (regs ?? []).filter((r) => r.programmeId === p.id).length,
+            // places are counted in teams for team events, in members otherwise
+            registeredCount:
+                p.entryMode === 'TEAM'
+                    ? (teamRows ?? []).filter((t) => t.programmeId === p.id).length
+                    : (regs ?? []).filter((r) => r.programmeId === p.id).length,
             guestCount: (guests ?? []).filter((g) => g.programmeId === p.id).length,
             myRegistration: mine
                 ? { paymentStatus: mine.paymentStatus, checkedIn: !!mine.checkedInAt, responses: mine.responses ?? {} }

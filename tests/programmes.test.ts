@@ -73,6 +73,7 @@ beforeEach(() => {
         ],
         programmes: [programme(), programme({ id: 'draft', status: 'DRAFT' })],
         programme_registrations: [],
+        programme_teams: [],
         programme_guests: [],
         audit_logs: [],
     });

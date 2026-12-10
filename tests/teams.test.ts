@@ -20,6 +20,7 @@ const as = (user: Record<string, unknown>) => {
         req.user = testUser(user);
         next();
     });
+    app.get('/', ctrl.listProgrammes);
     app.post('/', validate({ body: v.createProgrammeBody }), ctrl.createProgramme);
     app.post('/:id/register', validate({ body: v.registerProgrammeBody }), ctrl.registerForProgramme);
     app.post('/:id/teams', validate({ body: v.createTeamBody }), teams.createTeam);
@@ -186,6 +187,12 @@ describe('team entries', () => {
         expect(mine.body.data.teams[0].members).toHaveLength(2);
         expect((await request(as(admin2)).get('/p1/teams')).body.data.teams).toHaveLength(0);
         expect((await request(as(admin2)).delete(`/p1/teams/${id}`)).status).toBe(403);
+    });
+    it('the programme list counts places in teams, not members', async () => {
+        await request(as(admin1)).post('/p1/teams').send(body());
+        const res = await request(as(ada)).get('/');
+        expect(res.body.data.programmes[0].registeredCount).toBe(1);
+        expect(res.body.data.programmes[0].myRegistration).not.toBeNull();
     });
     it('a team can be edited, swapping members', async () => {
         const a = as(admin1);
