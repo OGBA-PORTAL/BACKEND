@@ -51,6 +51,8 @@ export const registerMembersBody = z.object({
     members: z.array(memberRow).min(1, 'Add at least one member').max(300, 'At most 300 members at a time'),
 });
 
+export const selfRegisterBody = z.object({ firstName: name, lastName: name, password });
+
 export const listUsersQuery = z.object({
     page: z.coerce.number().int().min(1).optional(),
     pageSize: z.coerce.number().int().min(1).max(200).optional(),

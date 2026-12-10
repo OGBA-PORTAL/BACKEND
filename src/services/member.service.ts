@@ -26,7 +26,7 @@ export interface RowResult {
 }
 
 /** Same person regardless of name order: "Ada Obi" == "Obi Ada". */
-const nameKey = (a: string, b: string) =>
+export const nameKey = (a: string, b: string) =>
     [a, b]
         .map((x) => x.trim().toLowerCase().replace(/\s+/g, ' '))
         .sort()
