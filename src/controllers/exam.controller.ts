@@ -1,3 +1,4 @@
+import { logAudit } from '../utils/auditLogger.js';
 import { checkExamEligibility } from '../domain/eligibility.js';
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
@@ -9,17 +10,17 @@ import { NotificationService } from '../services/notification.service.js';
 export const createExam = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     const { title, rankId, duration, passMark, questionCount, description, examDate } = req.body;
 
-    // Check if an exam already exists for this rank
-    const { data: existingExam } = await supabase
+    // One live exam per rank. COMPLETED exams are archived (their results stay), so they don't block a new cycle (B6).
+    const { data: liveExams } = await supabase
         .from('exams')
         .select('id, title')
         .eq('rankId', rankId)
-        .single();
+        .neq('status', 'COMPLETED')
+        .limit(1);
 
-    // supabase .single() returns an error PGRST116 if no rows are found, which is what we want (no existing exam).
-    // If it *did* find a row, it means an exam already exists.
+    const existingExam = liveExams?.[0];
     if (existingExam) {
-        return next(new AppError(`An exam for this rank already exists ("${existingExam.title}"). Please delete the existing exam before creating a new one for this rank.`, 400));
+        return next(new AppError(`An exam for this rank already exists ("${existingExam.title}"). Mark it as Completed to archive it (its results are kept) before creating a new one for this rank.`, 400));
     }
 
     const { data: newExam, error } = await supabase
@@ -136,6 +137,8 @@ export const releaseExamResults = catchAsync(async (req: Request, res: Response,
 
     if (error) return next(new AppError(error.message, 500));
 
+    await logAudit({ userId: req.user.id, action: 'RELEASE_RESULTS', resource: 'exams', resourceId: id as string, req });
+
     // Notify all participants
     const { data: participants } = await supabase
         .from('exam_attempts')
@@ -167,6 +170,8 @@ export const retractExamResults = catchAsync(async (req: Request, res: Response,
         .single();
 
     if (error) return next(new AppError(error.message, 500));
+
+    await logAudit({ userId: req.user.id, action: 'RETRACT_RESULTS', resource: 'exams', resourceId: id as string, req });
 
     res.status(200).json({ status: 'success', data: { exam: updated } });
 });
@@ -301,13 +306,20 @@ export const deleteExam = catchAsync(async (req: Request, res: Response, next: N
 
     if (findError || !exam) return next(new AppError('Exam not found', 404));
 
-    // Delete child records first (FK constraints)
-    await supabase.from('questions').delete().eq('examId', id);
-    await supabase.from('exam_attempts').delete().eq('examId', id);
+    // An exam with attempts holds members' result history: archive it (status COMPLETED) instead of deleting (B6)
+    const { count: attemptCount } = await supabase
+        .from('exam_attempts')
+        .select('*', { count: 'exact', head: true })
+        .eq('examId', id);
+    if (attemptCount && attemptCount > 0) {
+        return next(new AppError(`This exam has ${attemptCount} attempt(s) and cannot be deleted because that would erase their results. Mark it as Completed to archive it instead.`, 409));
+    }
 
-    // Delete the exam
+    await supabase.from('questions').delete().eq('examId', id);
     const { error: deleteError } = await supabase.from('exams').delete().eq('id', id);
     if (deleteError) return next(new AppError(deleteError.message, 500));
+
+    await logAudit({ userId: req.user.id, action: 'DELETE_EXAM', resource: 'exams', resourceId: id as string, details: { title: exam.title }, req });
 
     res.status(200).json({ status: 'success', message: `Exam "${exam.title}" has been deleted.` });
 });

@@ -1,6 +1,7 @@
 import { generateRaNumber } from '../src/utils/raGenerator.js';
 import { supabase } from '../src/config/supabase.js';
 import bcrypt from 'bcrypt';
+import { randomBytes } from 'crypto';
 
 const seedAdmin = async () => {
     console.log('Seeding System Admin...');
@@ -34,7 +35,10 @@ const seedAdmin = async () => {
 
     // 2. Create User
     const raNumber = `RA/OGBA/HQ/${new Date().getFullYear()}/ADMIN`;
-    const password = await bcrypt.hash('admin123', 12);
+    // Never ship a known default: use ADMIN_PASSWORD if provided, otherwise generate one and show it once.
+    const plainPassword = process.env.ADMIN_PASSWORD || randomBytes(9).toString('base64url');
+    if (plainPassword.length < 10) throw new Error('ADMIN_PASSWORD must be at least 10 characters');
+    const password = await bcrypt.hash(plainPassword, 12);
 
     const { data: newUser, error } = await supabase
         .from('users')
@@ -55,7 +59,7 @@ const seedAdmin = async () => {
     } else {
         console.log('Admin created successfully!');
         console.log(`RA Number: ${newUser.raNumber}`);
-        console.log('Password: admin123');
+        console.log(`Password: ${plainPassword}${process.env.ADMIN_PASSWORD ? ' (from ADMIN_PASSWORD)' : '  <- generated; change it after first login'}`);
     }
 };
 

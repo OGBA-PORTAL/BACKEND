@@ -34,7 +34,7 @@ const runVerification = async () => {
         console.log('🔑 Logging in as System Admin...');
         const adminLogin = await request('POST', '/auth/login', null, {
             raNumber: 'RA/OGBA/HQ/2026/ADMIN', // From seedAdmin.ts output
-            password: 'admin123'
+            password: process.env.ADMIN_PASSWORD ?? ''
         });
         adminToken = adminLogin.token;
 
