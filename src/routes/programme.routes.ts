@@ -1,5 +1,6 @@
 import express from 'express';
 import * as ctrl from '../controllers/programme.controller.js';
+import * as promotions from '../controllers/promotion.controller.js';
 import * as teams from '../controllers/team.controller.js';
 import * as auth from '../middleware/authMiddleware.js';
 import { validate } from '../middleware/validate.js';
@@ -73,6 +74,10 @@ router.patch(
     validate({ params: v.teamParams, body: v.recordPaymentBody }),
     teams.recordTeamPayment,
 );
+
+router.get('/:id/promotions/preview', association, validate({ params: v.idParams }), promotions.previewPromotions);
+router.post('/:id/promotions', association, validate({ params: v.idParams }), promotions.runPromotions);
+router.get('/:id/promotions', association, validate({ params: v.idParams }), promotions.listPromotions);
 
 router.get('/:id/guests', executives, validate({ params: v.idParams }), ctrl.listGuests);
 router.post('/:id/guests', association, validate({ params: v.idParams, body: v.guestsBody }), ctrl.addGuests);
