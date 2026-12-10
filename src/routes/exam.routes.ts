@@ -1,3 +1,5 @@
+import { validate } from '../middleware/validate.js';
+import * as v from '../validation/schemas.js';
 import express from 'express';
 import * as examController from '../controllers/exam.controller.js';
 import * as questionController from '../controllers/question.controller.js';
@@ -16,24 +18,24 @@ router.get('/published', examController.getPublishedExams);
 router
     .route('/')
     .get(restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), examController.getAllExams)
-    .post(restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), examController.createExam);
+    .post(restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), validate({ body: v.createExamBody }), examController.createExam);
 
 // --- Student Attempt Routes ---
 // POST /exams/:examId/attempt is dynamic, but these exact paths must be first
-router.patch('/save', restrictTo('RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN'), attemptController.saveProgress);
-router.post('/submit', restrictTo('RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN'), attemptController.submitAttempt);
-router.post('/start', attemptController.startAttempt); // Legacy
+router.patch('/save', restrictTo('RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN'), validate({ body: v.saveProgressBody }), attemptController.saveProgress);
+router.post('/submit', restrictTo('RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN'), validate({ body: v.submitAttemptBody }), attemptController.submitAttempt);
+router.post('/start', validate({ body: v.startAttemptBody }), attemptController.startAttempt); // Legacy
 
 router
     .route('/:id')
     .get(restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), examController.getExam)
-    .patch(restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), examController.updateExam)
+    .patch(restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), validate({ body: v.updateExamBody }), examController.updateExam)
     .delete(restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), examController.deleteExam);
 
 // Publish via status PATCH (frontend sends PATCH /exams/:id/status)
 router
     .route('/:id/status')
-    .patch(restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), examController.updateExamStatus);
+    .patch(restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), validate({ body: v.examStatusBody }), examController.updateExamStatus);
 
 // Legacy publish route (keep for backward compat)
 router
@@ -64,10 +66,10 @@ router
 router
     .route('/:examId/questions')
     .get(restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), questionController.getExamQuestions)
-    .post(restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), questionController.addQuestion);
+    .post(restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), validate({ body: v.questionBody }), questionController.addQuestion);
 
 // Batch Import Questions (CSV support)
-router.post('/:examId/questions/batch', restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), questionController.batchAddQuestions);
+router.post('/:examId/questions/batch', restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), validate({ body: v.batchQuestionsBody }), questionController.batchAddQuestions);
 
 // Delete a specific question
 router

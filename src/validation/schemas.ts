@@ -1,0 +1,94 @@
+import { z } from 'zod';
+import { HIKING_MAX, LTC_MAX } from '../domain/grading.js';
+
+// ---------- primitives ----------
+const id = z.string().trim().min(1, 'Required');
+/** Forms send '' for "none"; normalise to null. */
+const optionalId = z.preprocess((v) => (v === '' ? null : v), z.string().trim().min(1).nullish());
+const name = z.string().trim().min(1, 'Required').max(60);
+const password = z.string().min(6, 'Password must be at least 6 characters').max(128);
+const optionalDate = z.preprocess((v) => (v === '' ? null : v), z.string().trim().min(1).nullish());
+
+export const idParams = z.object({ id });
+export const examIdParams = z.object({ examId: id });
+
+// ---------- auth ----------
+export const loginBody = z.object({
+    raNumber: z.string().trim().min(1, 'RA Number is required'),
+    password: z.string().min(1, 'Password is required'),
+});
+
+export const registerBody = z.object({
+    firstName: name,
+    lastName: name,
+    password,
+    churchId: optionalId,
+    rankId: optionalId,
+    role: z.enum(['RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN']).nullish(),
+});
+
+// ---------- users ----------
+export const updateMeBody = z.object({ firstName: name.optional(), lastName: name.optional() });
+export const changePasswordBody = z.object({ currentPassword: z.string().min(1), newPassword: password });
+export const statusBody = z.object({ status: z.enum(['ACTIVE', 'SUSPENDED']) });
+export const bulkStatusBody = statusBody.extend({ churchId: optionalId });
+export const roleBody = z.object({ role: z.enum(['RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN']) });
+export const adminEditBody = z.object({ firstName: name.optional(), lastName: name.optional(), rankId: optionalId });
+export const forcePasswordBody = z.object({ newPassword: password });
+
+// ---------- churches ----------
+export const createChurchBody = z.object({
+    name: z.string().trim().min(2).max(100),
+    code: z
+        .string()
+        .trim()
+        .toUpperCase()
+        .regex(/^[A-Z0-9]{2,8}$/, 'Code must be 2-8 letters/digits'),
+    phone: z.string().trim().max(30).nullish(),
+});
+
+// ---------- exams ----------
+const examFields = {
+    title: z.string().trim().min(2).max(150),
+    duration: z.coerce.number().int().min(1).max(600),
+    passMark: z.coerce.number().min(1).max(100),
+    questionCount: z.coerce.number().int().min(1).max(500).optional(),
+    description: z.string().trim().max(2000).nullish(),
+    examDate: optionalDate,
+};
+export const createExamBody = z.object({ ...examFields, rankId: id });
+export const updateExamBody = z.object({ ...examFields, rankId: id }).partial();
+export const examStatusBody = z.object({ status: z.enum(['DRAFT', 'PUBLISHED', 'COMPLETED', 'PAUSED']) });
+
+const option = z.string().trim().min(1).max(500);
+const question = z.object({
+    text: z.string().trim().min(1).max(2000),
+    options: z.object({ A: option, B: option, C: option, D: option }),
+    correctAnswer: z.enum(['A', 'B', 'C', 'D']),
+    points: z.coerce.number().int().min(1).max(100).optional(),
+});
+export const questionBody = question;
+export const batchQuestionsBody = z.object({ questions: z.array(question).min(1).max(500) });
+
+// ---------- attempts ----------
+const answers = z.record(z.string(), z.number().int().min(0).max(3));
+export const saveProgressBody = z.object({ attemptId: id, answers });
+export const submitAttemptBody = z.object({ attemptId: id, answers: answers.default({}) });
+export const startAttemptBody = z.object({ examId: id });
+
+// ---------- results ----------
+const scoreOf = (max: number) => z.coerce.number().min(0).max(max);
+export const assessmentBody = z.object({ ltcScore: scoreOf(LTC_MAX), hikingScore: scoreOf(HIKING_MAX) });
+export const bulkAssessmentBody = z.object({
+    updates: z.array(assessmentBody.extend({ id })).min(1).max(1000),
+});
+export const withholdBody = z.object({ isWithheld: z.boolean() });
+export const releaseBody = z.object({ examId: id, release: z.boolean() });
+
+// ---------- notifications ----------
+export const createNotificationBody = z.object({
+    userId: id,
+    title: z.string().trim().min(1).max(150),
+    message: z.string().trim().min(1).max(1000),
+    type: z.enum(['INFO', 'ALERT', 'SUCCESS']).optional(),
+});

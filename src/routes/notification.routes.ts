@@ -1,3 +1,5 @@
+import { validate } from '../middleware/validate.js';
+import * as v from '../validation/schemas.js';
 import { Router } from 'express';
 import {
     getUserNotifications,
@@ -17,6 +19,6 @@ router.patch('/read-all', markAllAsRead);
 router.patch('/:id/read', markAsRead);
 
 // Sys admins can manually dispatch a notification if needed
-router.post('/', restrictTo('SYSTEM_ADMIN'), createNotification);
+router.post('/', restrictTo('SYSTEM_ADMIN'), validate({ body: v.createNotificationBody }), createNotification);
 
 export default router;

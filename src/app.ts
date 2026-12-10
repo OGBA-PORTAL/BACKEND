@@ -13,6 +13,8 @@ import resultRoutes from './routes/result.routes.js';
 import reportRoutes from './routes/report.routes.js'; // NEW
 import notificationRoutes from './routes/notification.routes.js'; // Notifications
 import { AppError } from './utils/AppError.js';
+import { errorHandler } from './middleware/errorHandler.js';
+import { apiLimiter } from './middleware/rateLimit.js';
 
 const app = express();
 
@@ -24,7 +26,7 @@ app.use(cors({
         : '*', // Allow Vercel frontend in production
     credentials: true,
 }));
-app.use(morgan('dev'));
+app.use(morgan(env.NODE_ENV === 'production' ? 'combined' : 'dev', { skip: () => env.NODE_ENV === 'test' }));
 app.use(express.json());
 app.use(cookieParser(env.COOKIE_SECRET));
 
@@ -34,6 +36,7 @@ app.get('/health', (req, res) => {
 });
 
 // Routes
+app.use('/api', apiLimiter);
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/churches', churchRoutes);
@@ -49,15 +52,6 @@ app.all(/(.*)/, (req, res, next) => {
 });
 
 // Global Error Handler
-app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    err.statusCode = err.statusCode || 500;
-    err.status = err.status || 'error';
-
-    res.status(err.statusCode).json({
-        status: err.status,
-        message: err.message,
-        ...(env.NODE_ENV === 'development' && { stack: err.stack }),
-    });
-});
+app.use(errorHandler);
 
 export default app;
