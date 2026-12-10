@@ -2,9 +2,54 @@ import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
 import { catchAsync } from '../utils/catchAsync.js';
 import { AppError } from '../utils/AppError.js';
+import { presentForAdmin, presentForMember } from '../domain/resultView.js';
+
+interface Stats {
+    total: number;
+    passed: number;
+    failed: number;
+    /** Submitted but LTC/Hiking not yet assessed — counted in `total`, never as a failure. */
+    pending: number;
+    totalScore: number;
+    avgScore: number;
+}
+
+interface Group {
+    members: unknown[];
+    stats: Stats;
+}
+
+const newGroup = (): Group => ({
+    members: [],
+    stats: { total: 0, passed: 0, failed: 0, pending: 0, avgScore: 0, totalScore: 0 },
+});
+
+/** Adds one (already presented) attempt to a report group. Averages cover assessed attempts only. */
+function addToGroup(group: Group, a: Record<string, any>) { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const assessed = a.outcome === 'PASSED' || a.outcome === 'FAILED';
+    group.members.push({
+        attemptId: a.id,
+        name: `${a.users.firstName} ${a.users.lastName}`,
+        raNumber: a.users.raNumber,
+        score: assessed ? a.score : null,
+        passed: assessed ? a.outcome === 'PASSED' : null,
+        outcome: a.outcome,
+        date: a.submittedAt,
+    });
+
+    const s = group.stats;
+    s.total++;
+    if (a.outcome === 'PASSED') s.passed++;
+    else if (a.outcome === 'FAILED') s.failed++;
+    else s.pending++;
+    if (assessed) s.totalScore += a.score || 0;
+    const assessedCount = s.passed + s.failed;
+    s.avgScore = assessedCount > 0 ? Math.round(s.totalScore / assessedCount) : 0;
+}
+
+const ensure = <T>(obj: Record<string, T>, key: string, make: () => T): T => (obj[key] ??= make());
 
 export const getGlobalReport = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-    // Fetch all completed exams
     const { data: attempts, error } = await supabase
         .from('exam_attempts')
         .select(`
@@ -17,51 +62,17 @@ export const getGlobalReport = catchAsync(async (req: Request, res: Response, ne
 
     if (error) return next(new AppError(error.message, 500));
 
-    // Enhance raw attempts with live pass/fail logic
-    const enhancedAttempts = attempts.map(a => {
-        const didPass = a.score !== null && a.exams?.passMark !== undefined
-            ? a.score >= a.exams.passMark
-            : (a.passed ?? false);
-        return { ...a, _livePassed: didPass };
-    });
+    const rawData = attempts.map(presentForAdmin);
 
-    // Grouping Logic: Church -> Exam -> Rank -> Users
-    const report: any = {};
+    // Church -> Exam -> Rank
+    const report: Record<string, Record<string, Record<string, Group>>> = {};
+    for (const a of rawData) {
+        const church = ensure(report, a.users?.churches?.name || 'Unknown Church', () => ({}));
+        const exam = ensure(church, a.exams?.title || 'Unknown Exam', () => ({}));
+        addToGroup(ensure(exam, a.users?.ranks?.name || 'Unknown Rank', newGroup), a);
+    }
 
-    enhancedAttempts.forEach(a => {
-        const churchName = a.users?.churches?.name || 'Unknown Church';
-        const examTitle = a.exams?.title || 'Unknown Exam';
-        const rankName = a.users?.ranks?.name || 'Unknown Rank';
-
-        if (!report[churchName]) report[churchName] = {};
-        if (!report[churchName][examTitle]) report[churchName][examTitle] = {};
-        if (!report[churchName][examTitle][rankName]) {
-            report[churchName][examTitle][rankName] = {
-                members: [],
-                stats: { total: 0, passed: 0, failed: 0, avgScore: 0, totalScore: 0 }
-            };
-        }
-
-        const group = report[churchName][examTitle][rankName];
-        const didPass = a._livePassed;
-
-        group.members.push({
-            attemptId: a.id,
-            name: `${a.users.firstName} ${a.users.lastName}`,
-            raNumber: a.users.raNumber,
-            score: a.score,
-            passed: didPass,
-            date: a.submittedAt
-        });
-
-        group.stats.total++;
-        if (didPass) group.stats.passed++;
-        else group.stats.failed++;
-        group.stats.totalScore += (a.score || 0);
-        group.stats.avgScore = Math.round(group.stats.totalScore / group.stats.total);
-    });
-
-    res.status(200).json({ status: 'success', data: { report, rawData: enhancedAttempts } });
+    res.status(200).json({ status: 'success', data: { report, rawData } });
 });
 
 export const getChurchReport = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
@@ -82,47 +93,14 @@ export const getChurchReport = catchAsync(async (req: Request, res: Response, ne
 
     if (error) return next(new AppError(error.message, 500));
 
-    // Enhance raw attempts
-    const enhancedAttempts = attempts.map(a => {
-        const didPass = a.score !== null && a.exams?.passMark !== undefined
-            ? a.score >= a.exams.passMark
-            : (a.passed ?? false);
-        return { ...a, _livePassed: didPass };
-    });
+    const rawData = attempts.map((a) => presentForMember(a, true));
 
-    // Grouping Logic for Church: Exam -> Rank -> Users
-    const report: any = {};
+    // Exam -> Rank
+    const report: Record<string, Record<string, Group>> = {};
+    for (const a of rawData) {
+        const exam = ensure(report, a.exams?.title || 'Unknown Exam', () => ({}));
+        addToGroup(ensure(exam, a.users?.ranks?.name || 'Unknown Rank', newGroup), a);
+    }
 
-    enhancedAttempts.forEach(a => {
-        const examTitle = a.exams?.title || 'Unknown Exam';
-        const rankName = a.users?.ranks?.name || 'Unknown Rank';
-
-        if (!report[examTitle]) report[examTitle] = {};
-        if (!report[examTitle][rankName]) {
-            report[examTitle][rankName] = {
-                members: [],
-                stats: { total: 0, passed: 0, failed: 0, avgScore: 0, totalScore: 0 }
-            };
-        }
-
-        const group = report[examTitle][rankName];
-        const didPass = a._livePassed;
-
-        group.members.push({
-            attemptId: a.id,
-            name: `${a.users.firstName} ${a.users.lastName}`,
-            raNumber: a.users.raNumber,
-            score: a.score,
-            passed: didPass,
-            date: a.submittedAt
-        });
-
-        group.stats.total++;
-        if (didPass) group.stats.passed++;
-        else group.stats.failed++;
-        group.stats.totalScore += (a.score || 0);
-        group.stats.avgScore = Math.round(group.stats.totalScore / group.stats.total);
-    });
-
-    res.status(200).json({ status: 'success', data: { report, rawData: enhancedAttempts } });
+    res.status(200).json({ status: 'success', data: { report, rawData } });
 });

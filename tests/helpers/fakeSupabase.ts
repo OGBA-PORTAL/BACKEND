@@ -6,6 +6,8 @@
  */
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Filter = (row: Row) => boolean;
+/** Resolves 'a.b' paths so filters on embedded relations (e.g. users.churchId) work against seeded nested rows. */
+const get = (row: Row, col: string): unknown => col.split('.').reduce<unknown>((v, k) => (v as Row | undefined)?.[k], row);
 
 export class FakeDb {
     constructor(public tables: Record<string, Row[]> = {}) {}
@@ -53,32 +55,32 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
         return this;
     }
     eq(col: string, val: unknown) {
-        this.filters.push((r) => r[col] === val);
+        this.filters.push((r) => get(r, col) === val);
         return this;
     }
     neq(col: string, val: unknown) {
-        this.filters.push((r) => r[col] !== val);
+        this.filters.push((r) => get(r, col) !== val);
         return this;
     }
     in(col: string, vals: unknown[]) {
-        this.filters.push((r) => vals.includes(r[col]));
+        this.filters.push((r) => vals.includes(get(r, col)));
         return this;
     }
     is(col: string, val: unknown) {
-        this.filters.push((r) => (r[col] ?? null) === val);
+        this.filters.push((r) => (get(r, col) ?? null) === val);
         return this;
     }
     ilike(col: string, pattern: string) {
         const re = new RegExp('^' + pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*') + '$', 'i');
-        this.filters.push((r) => re.test(String(r[col] ?? '')));
+        this.filters.push((r) => re.test(String(get(r, col) ?? '')));
         return this;
     }
     gte(col: string, val: number | string) {
-        this.filters.push((r) => r[col] >= val);
+        this.filters.push((r) => (get(r, col) as number | string) >= val);
         return this;
     }
     lte(col: string, val: number | string) {
-        this.filters.push((r) => r[col] <= val);
+        this.filters.push((r) => (get(r, col) as number | string) <= val);
         return this;
     }
     order(col: string, opts?: { ascending?: boolean }) {

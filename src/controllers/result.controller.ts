@@ -1,4 +1,5 @@
 import { cleanAssessmentScore, computeResult, HIKING_MAX, LTC_MAX } from '../domain/grading.js';
+import { presentForAdmin, presentForMember, resultOutcome } from '../domain/resultView.js';
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
 import { catchAsync } from '../utils/catchAsync.js';
@@ -10,35 +11,19 @@ import { NotificationService } from '../services/notification.service.js';
 export const getAllResults = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     const { examId, churchId } = req.query;
 
+    // `!inner` on users lets us filter by the member's church while keeping every other filter and the ordering (D3).
     let query = supabase
         .from('exam_attempts')
         .select(`
             *,
-            users:userId (firstName, lastName, raNumber, churchId, rankId, churches:churchId(name)),
+            users:userId!inner (firstName, lastName, raNumber, churchId, rankId, churches:churchId(name)),
             exams:examId (title, passMark)
         `)
         .eq('status', 'SUBMITTED')
         .order('submittedAt', { ascending: false });
 
-    // Apply Filters
     if (examId) query = query.eq('examId', examId);
-
-    // For User-related filters (church/rank), Supabase syntax is tricky on joins.
-    // Easier approach: Filter in memory OR use advanced query syntax.
-    // Supabase supports filtering on joined tables: e.g. !inner join.
-    // Let's use !inner to enforce the filter.
-    if (churchId) {
-        query = supabase
-            .from('exam_attempts')
-            .select(`
-                *,
-                users:userId!inner (firstName, lastName, raNumber, churchId, rankId, churches:churchId(name)),
-                exams:examId (title, passMark)
-            `)
-            .eq('users.churchId', churchId)
-            .eq('status', 'SUBMITTED');
-    }
-    // (Similar logic for rankId if needed)
+    if (churchId) query = query.eq('users.churchId', churchId);
 
     // Run Query
     const { data: results, error } = await query;
@@ -48,7 +33,7 @@ export const getAllResults = catchAsync(async (req: Request, res: Response, next
     res.status(200).json({
         status: 'success',
         results: results.length,
-        data: { results }
+        data: { results: results.map(presentForAdmin) }
     });
 });
 
@@ -83,7 +68,7 @@ export const getChurchResults = catchAsync(async (req: Request, res: Response, n
     res.status(200).json({
         status: 'success',
         results: results.length,
-        data: { results }
+        data: { results: results.map((r) => presentForMember(r, true)) }
     });
 });
 
@@ -103,26 +88,8 @@ export const getMyResults = catchAsync(async (req: Request, res: Response, next:
 
     if (error) return next(new AppError(error.message, 500));
 
-    // Obscure scores and pass/fail logic if results are NOT released or result is WITHHELD
-    const sanitizedResults = attempts.map(attempt => {
-        const released = attempt.exams && attempt.exams.resultsReleased;
-        const withheld = attempt.isWithheld;
-
-        if (released && !withheld) {
-            return {
-                ...attempt,
-                statusDisplay: attempt.passed ? 'Passed' : 'Failed'
-            };
-        }
-
-        return {
-            ...attempt,
-            score: null,          // Hidden
-            totalPoints: null,    // Hidden
-            passed: null,         // Hidden
-            statusDisplay: withheld ? 'Withheld' : 'Submitted'
-        };
-    });
+    // Members only ever see scores once results are released, not withheld, and assessed (B1, A3)
+    const sanitizedResults = attempts.map((attempt) => presentForMember(attempt, !!attempt.exams?.resultsReleased));
 
     res.status(200).json({
         status: 'success',
@@ -233,6 +200,13 @@ export const getDetailedResult = catchAsync(async (req: Request, res: Response, 
             return next(new AppError('This result is currently withheld or unreleased.', 403));
         }
     }
+    if (req.user.role === 'CHURCH_ADMIN' || req.user.role === 'RA') {
+        const outcome = resultOutcome(attempt);
+        if (outcome !== 'PASSED' && outcome !== 'FAILED') {
+            return next(new AppError('This result is still being assessed.', 403));
+        }
+    }
+    const visibleAttempt = req.user.role === 'RA' || req.user.role === 'CHURCH_ADMIN' ? presentForMember(attempt, true) : presentForAdmin(attempt);
 
     const questionIds = attempt.questions || [];
     const studentAnswers = attempt.answers || {};
@@ -240,7 +214,7 @@ export const getDetailedResult = catchAsync(async (req: Request, res: Response, 
     if (questionIds.length === 0) {
         return res.status(200).json({
             status: 'success',
-            data: { attempt, questions: [] }
+            data: { attempt: visibleAttempt, questions: [] }
         });
     }
 
@@ -287,7 +261,7 @@ export const getDetailedResult = catchAsync(async (req: Request, res: Response, 
     res.status(200).json({
         status: 'success',
         data: {
-            attempt,
+            attempt: visibleAttempt,
             questions: detailedQuestions
         }
     });
