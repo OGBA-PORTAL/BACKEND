@@ -14,6 +14,13 @@ router.post('/teams/:id', validate({ params: v.idParams }), ctrl.startFor('TEAM'
 router.get('/status', validate({ query: v.paymentStatusQuery }), ctrl.getStatus);
 router.get('/mine', ctrl.listMine);
 router.get('/:id/receipt', validate({ params: v.receiptParams }), ctrl.getReceipt);
-router.get('/review', auth.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), ctrl.listForReview);
+const association = auth.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER');
+router.get('/review', association, ctrl.listForReview);
+router.post(
+    '/:id/resolve',
+    association,
+    validate({ params: v.receiptParams, body: v.resolveReviewBody }),
+    ctrl.resolveReview,
+);
 
 export default router;
