@@ -46,6 +46,8 @@ describe('member stats', () => {
             churchAdmins: 1,
             active: 2,
             suspended: 1,
+            raActive: 1,
+            raSuspended: 1,
         });
     });
     it('a church admin only counts their own church', async () => {
