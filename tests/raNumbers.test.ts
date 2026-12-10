@@ -2,13 +2,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeSupabase, FakeDb } from './helpers/fakeSupabase.js';
 
 let db: FakeDb;
-vi.mock('../src/config/supabase.js', () => ({ supabase: { rpc: (n: string, a: Record<string, string>) => db.rpc(n, a) } }));
+vi.mock('../src/config/supabase.js', () => ({
+    supabase: { rpc: (n: string, a: Record<string, string>) => db.rpc(n, a) },
+}));
 
 const { generateRaNumber } = await import('../src/utils/raGenerator.js');
 const year = new Date().getFullYear();
 
 beforeEach(() => {
-    db = createFakeSupabase({ churches: [{ id: 'c1', code: 'TBC' }, { id: 'c2', code: 'VBC' }], users: [] });
+    db = createFakeSupabase({
+        churches: [
+            { id: 'c1', code: 'TBC' },
+            { id: 'c2', code: 'VBC' },
+        ],
+        users: [],
+    });
 });
 
 describe('generateRaNumber', () => {

@@ -1,3 +1,4 @@
+import { registerMembers } from '../services/member.service.js';
 import { buildSearchFilter } from '../utils/search.js';
 import { logger } from '../lib/logger.js';
 import { startSession } from '../services/token.service.js';
@@ -12,6 +13,28 @@ import { logAudit } from '../utils/auditLogger.js';
 
 /** Safety cap for callers that don't paginate yet. */
 const MAX_UNPAGINATED_USERS = 5000;
+
+// POST /users/members — register one or many members for a church (dry run = preview only)
+export const registerMembersHandler = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
+    const { members, dryRun } = req.body;
+    // Church admins always register for their own church; others must say which church.
+    const churchId = req.user.role === 'CHURCH_ADMIN' ? req.user.churchId : req.body.churchId;
+    if (!churchId) return next(new AppError('Choose a church to register members for.', 400));
+
+    const result = await registerMembers({ churchId, members, dryRun, registeredBy: req.user.id });
+
+    if (!dryRun) {
+        const created = result.rows.filter((r) => r.status === 'created').length;
+        await logAudit({
+            userId: req.user.id,
+            action: 'REGISTER_MEMBERS',
+            resource: 'users',
+            details: { churchId, created, skipped: result.rows.length - created },
+            req,
+        });
+    }
+    res.status(dryRun ? 200 : 201).json({ status: 'success', data: result });
+});
 
 // GET /users/me
 export const getMe = (req: Request, res: Response) => {
@@ -58,7 +81,7 @@ export const changeMyPassword = catchAsync(async (req: Request, res: Response, n
 
     const { error: updateError } = await supabase
         .from('users')
-        .update({ password: hashed, passwordChangedAt: new Date().toISOString() })
+        .update({ password: hashed, passwordChangedAt: new Date().toISOString(), mustChangePassword: false })
         .eq('id', req.user.id);
 
     if (updateError) return next(new AppError(updateError.message, 500));
@@ -453,7 +476,7 @@ export const forceResetPassword = catchAsync(async (req: Request, res: Response,
     // Update password
     const { error: updateError } = await supabase
         .from('users')
-        .update({ password: hashed, passwordChangedAt: new Date().toISOString() })
+        .update({ password: hashed, passwordChangedAt: new Date().toISOString(), mustChangePassword: true })
         .eq('id', id);
 
     if (updateError) return next(new AppError(updateError.message, 500));

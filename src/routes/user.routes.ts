@@ -16,6 +16,12 @@ router.patch('/me/password', validate({ body: v.changePasswordBody }), userContr
 
 // --- Admin: list & manage users ---
 // --- Admin: list & manage users ---
+router.post(
+    '/members',
+    authMiddleware.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER', 'CHURCH_ADMIN'),
+    validate({ body: v.registerMembersBody }),
+    userController.registerMembersHandler,
+);
 router.get(
     '/',
     authMiddleware.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER', 'CHURCH_ADMIN'),

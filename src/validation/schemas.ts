@@ -40,6 +40,17 @@ export const roleBody = z.object({ role: z.enum(['RA', 'CHURCH_ADMIN', 'ASSOCIAT
 export const adminEditBody = z.object({ firstName: name.optional(), lastName: name.optional(), rankId: optionalId });
 export const forcePasswordBody = z.object({ newPassword: password });
 
+const memberRow = z.object({
+    firstName: name,
+    lastName: name,
+    rank: z.string().trim().max(80).nullish(),
+});
+export const registerMembersBody = z.object({
+    churchId: optionalId,
+    dryRun: z.boolean().default(false),
+    members: z.array(memberRow).min(1, 'Add at least one member').max(300, 'At most 300 members at a time'),
+});
+
 export const listUsersQuery = z.object({
     page: z.coerce.number().int().min(1).optional(),
     pageSize: z.coerce.number().int().min(1).max(200).optional(),

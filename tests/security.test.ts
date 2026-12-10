@@ -7,7 +7,9 @@ import { createFakeSupabase, FakeDb } from './helpers/fakeSupabase.js';
 import { testUser } from './helpers/testUser.js';
 
 let db: FakeDb;
-vi.mock('../src/config/supabase.js', () => ({ supabase: { from: (t: string) => db.from(t), rpc: (n: string, a: Record<string, string>) => db.rpc(n, a) } }));
+vi.mock('../src/config/supabase.js', () => ({
+    supabase: { from: (t: string) => db.from(t), rpc: (n: string, a: Record<string, string>) => db.rpc(n, a) },
+}));
 
 const { signup } = await import('../src/controllers/auth.controller.js');
 const { changeMyPassword, forceResetPassword } = await import('../src/controllers/user.controller.js');
@@ -113,5 +115,38 @@ describe('B3: password change invalidates old sessions', () => {
         expect(stale.status).toBe(401);
         const fresh = jwt.sign({ id: 'u1' }, secret);
         expect((await request(app).get('/me').set('Authorization', `Bearer ${fresh}`)).status).toBe(200);
+    });
+});
+
+describe('P7: first-login password change', () => {
+    const build = () => {
+        const app = express();
+        app.get('/api/users/me', protect, (_req, res) => res.json({ ok: true }));
+        app.patch('/api/users/me/password', protect, (_req, res) => res.json({ ok: true }));
+        app.get('/api/exams', protect, (_req, res) => res.json({ ok: true }));
+        app.use(errorHandler);
+        return app;
+    };
+    const token = () => `Bearer ${jwt.sign({ id: 'u1' }, secret)}`;
+
+    it('blocks everything except changing the password while the temporary one is in use', async () => {
+        db.tables.users[0].mustChangePassword = true;
+        const app = build();
+        const blocked = await request(app).get('/api/exams').set('Authorization', token());
+        expect(blocked.status).toBe(403);
+        expect(blocked.body.message).toContain('PASSWORD_CHANGE_REQUIRED');
+        expect((await request(app).get('/api/users/me').set('Authorization', token())).status).toBe(200);
+        expect((await request(app).patch('/api/users/me/password').set('Authorization', token())).status).toBe(200);
+    });
+    it('clears the flag when the member sets their own password; an admin reset sets it again', async () => {
+        db.tables.users[0].mustChangePassword = true;
+        await request(asUser({ id: 'u1', role: 'RA' }))
+            .patch('/password')
+            .send({ currentPassword: 'oldpass1', newPassword: 'newpass22' });
+        expect(db.tables.users[0].mustChangePassword).toBe(false);
+        await request(asUser({ id: 'a1', role: 'CHURCH_ADMIN', churchId: 'c1' }))
+            .patch('/users/u2/reset')
+            .send({ newPassword: 'brandnew1' });
+        expect(db.tables.users[1].mustChangePassword).toBe(true);
     });
 });

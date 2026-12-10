@@ -13,6 +13,8 @@ export interface AuthUser {
     churchId: string | null;
     rankId: string | null;
     passwordChangedAt: string | null;
+    /** True until the member replaces the temporary password they were given at registration. */
+    mustChangePassword: boolean;
     churches?: { name: string; code: string } | null;
     ranks?: { name: string; level: number } | null;
 }

@@ -6,6 +6,8 @@ import { env } from '../config/env.js';
 import { supabase } from '../config/supabase.js';
 import type { AuthUser } from '../types/auth.js';
 
+const PASSWORD_CHANGE_ALLOWED = new Set(['/api/users/me', '/api/users/me/password']);
+
 export const protect = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     // 1) Getting token and check of it's there
     let token;
@@ -26,7 +28,7 @@ export const protect = catchAsync(async (req: Request, res: Response, next: Next
     const { data: currentUser, error } = await supabase
         .from('users')
         .select(
-            'id, raNumber, firstName, lastName, role, status, churchId, rankId, passwordChangedAt, churches(name, code), ranks(name, level)',
+            'id, raNumber, firstName, lastName, role, status, churchId, rankId, passwordChangedAt, mustChangePassword, churches(name, code), ranks(name, level)',
         )
         .eq('id', decoded.id)
         .single();
@@ -52,6 +54,11 @@ export const protect = catchAsync(async (req: Request, res: Response, next: Next
     // GRANT ACCESS TO PROTECTED ROUTE
     // PostgREST returns many-to-one joins (churches, ranks) as objects; supabase-js's untyped inference says arrays.
     req.user = currentUser as unknown as AuthUser;
+
+    // A member still on their temporary password may only change it (or read who they are).
+    if (req.user.mustChangePassword && !PASSWORD_CHANGE_ALLOWED.has(req.originalUrl.split('?')[0].replace(/\/$/, ''))) {
+        return next(new AppError('PASSWORD_CHANGE_REQUIRED: please set a new password before continuing.', 403));
+    }
     next();
 });
 
