@@ -13,6 +13,9 @@ describe('parseOptions', () => {
         expect(parseOptions({ a: 1 })).toEqual([]);
     });
     it('keeps original indexes as ids', () => {
-        expect(toOptionViews(['x', 'y'])).toEqual([{ id: 0, text: 'x' }, { id: 1, text: 'y' }]);
+        expect(toOptionViews(['x', 'y'])).toEqual([
+            { id: 0, text: 'x' },
+            { id: 1, text: 'y' },
+        ]);
     });
 });

@@ -45,11 +45,7 @@ export const changeMyPassword = catchAsync(async (req: Request, res: Response, n
     const { currentPassword, newPassword } = req.body;
 
     // Fetch user with password
-    const { data: user, error } = await supabase
-        .from('users')
-        .select('id, password')
-        .eq('id', req.user.id)
-        .single();
+    const { data: user, error } = await supabase.from('users').select('id, password').eq('id', req.user.id).single();
 
     if (error || !user) return next(new AppError('User not found', 404));
 
@@ -72,7 +68,6 @@ export const changeMyPassword = catchAsync(async (req: Request, res: Response, n
     res.status(200).json({ status: 'success', message: 'Password updated successfully', token });
 });
 
-
 // GET /users — Admin: list all users (Scoped by Role)
 export const getAllUsers = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     // Optional server-side filtering + pagination. Without `page` the full (capped) list is returned, as before.
@@ -83,11 +78,14 @@ export const getAllUsers = catchAsync(async (req: Request, res: Response, next: 
 
     let query = supabase
         .from('users')
-        .select(`
+        .select(
+            `
             id, raNumber, firstName, lastName, role, status, churchId, rankId, createdAt,
             churches (id, name, code),
             ranks (id, name, level)
-        `, { count: 'exact' })
+        `,
+            { count: 'exact' },
+        )
         .order('createdAt', { ascending: false });
 
     const searchFilter = buildSearchFilter(search, ['firstName', 'lastName', 'raNumber']);
@@ -174,19 +172,19 @@ export const bulkUpdateStatus = catchAsync(async (req: Request, res: Response, n
         return res.status(200).json({
             status: 'success',
             message: 'No users found to update (they may already be in the desired state).',
-            data: { updatedCount: 0 }
+            data: { updatedCount: 0 },
         });
     }
 
-    const safeUserIds = targetUsers.map(u => u.id);
+    const safeUserIds = targetUsers.map((u) => u.id);
 
     // Chunk size to avoid "URL Too Long" in Supabase REST client
     // 50 UUIDs * 36 chars = ~1.8KB query string, well within limits
-    const CHUNK_SIZE = 50; 
-    
+    const CHUNK_SIZE = 50;
+
     for (let i = 0; i < safeUserIds.length; i += CHUNK_SIZE) {
         const chunk = safeUserIds.slice(i, i + CHUNK_SIZE);
-        
+
         // Execute the bulk update for this chunk
         const { error } = await supabase
             .from('users')
@@ -202,15 +200,18 @@ export const bulkUpdateStatus = catchAsync(async (req: Request, res: Response, n
     // Fire notifications asynchronously in chunks — do not block response
     const isSuspended = status === 'SUSPENDED';
     const notifyTitle = isSuspended ? 'Account Suspended' : 'Account Activated';
-    const notifyMessage = isSuspended ? 'Your account has been suspended by an administrator.' : 'Your account is now active.';
+    const notifyMessage = isSuspended
+        ? 'Your account has been suspended by an administrator.'
+        : 'Your account is now active.';
     const notifyType = isSuspended ? 'ALERT' : 'SUCCESS';
 
     const notifyPromises = [];
     for (let i = 0; i < safeUserIds.length; i += CHUNK_SIZE) {
         const chunk = safeUserIds.slice(i, i + CHUNK_SIZE);
         notifyPromises.push(
-            NotificationService.notifyUsers(chunk, notifyTitle, notifyMessage, notifyType)
-                .catch(err => logger.error({ err }, 'Bulk notification chunk error'))
+            NotificationService.notifyUsers(chunk, notifyTitle, notifyMessage, notifyType).catch((err) =>
+                logger.error({ err }, 'Bulk notification chunk error'),
+            ),
         );
     }
     // Let notifications flush in the background
@@ -219,7 +220,7 @@ export const bulkUpdateStatus = catchAsync(async (req: Request, res: Response, n
     res.status(200).json({
         status: 'success',
         message: `Successfully ${isSuspended ? 'suspended' : 'activated'} ${safeUserIds.length} users.`,
-        data: { updatedCount: safeUserIds.length }
+        data: { updatedCount: safeUserIds.length },
     });
 });
 
@@ -262,7 +263,7 @@ export const updateUserStatus = catchAsync(async (req: Request, res: Response, n
         userId: id as string,
         title: isSuspended ? 'Account Suspended' : 'Account Activated',
         message: isSuspended ? 'Your account has been suspended by an administrator.' : 'Your account is now active.',
-        type: isSuspended ? 'ALERT' : 'SUCCESS'
+        type: isSuspended ? 'ALERT' : 'SUCCESS',
     });
 
     res.status(200).json({
@@ -343,7 +344,7 @@ export const updateUserRole = catchAsync(async (req: Request, res: Response, nex
         userId: id as string,
         title: 'Role Updated',
         message: `Your account role has been updated to ${newRole.replace(/_/g, ' ')}.`,
-        type: 'INFO'
+        type: 'INFO',
     });
 
     res.status(200).json({
@@ -371,11 +372,13 @@ export const updateUserAdmin = catchAsync(async (req: Request, res: Response, ne
     if (fetchError || !targetUser) return next(new AppError('User not found', 404));
 
     if (!canAdministerUser(req.user, targetUser)) {
-        return next(new AppError(`You do not have permission to edit a ${targetUser.role.replace(/_/g, ' ')}'s profile`, 403));
+        return next(
+            new AppError(`You do not have permission to edit a ${targetUser.role.replace(/_/g, ' ')}'s profile`, 403),
+        );
     }
 
     // Build update payload
-    const updateData: any = {};
+    const updateData: Record<string, unknown> = {};
     if (firstName) updateData.firstName = firstName;
     if (lastName) updateData.lastName = lastName;
     if (rankId !== undefined) updateData.rankId = rankId;
@@ -388,11 +391,13 @@ export const updateUserAdmin = catchAsync(async (req: Request, res: Response, ne
         .from('users')
         .update(updateData)
         .eq('id', id)
-        .select(`
+        .select(
+            `
             id, raNumber, firstName, lastName, role, status, churchId, rankId, createdAt,
             churches (id, name, code),
             ranks (id, name, level)
-        `)
+        `,
+        )
         .single();
 
     if (updateError) return next(new AppError(updateError.message, 500));
@@ -401,13 +406,13 @@ export const updateUserAdmin = catchAsync(async (req: Request, res: Response, ne
         userId: id as string,
         title: 'Profile Record Updated',
         message: 'Your registration details or rank were modified by an administrator.',
-        type: 'INFO'
+        type: 'INFO',
     });
 
     res.status(200).json({
         status: 'success',
         message: 'Profile updated successfully.',
-        data: { user: updated }
+        data: { user: updated },
     });
 });
 
@@ -434,7 +439,12 @@ export const forceResetPassword = catchAsync(async (req: Request, res: Response,
     if (fetchError || !targetUser) return next(new AppError('User not found', 404));
 
     if (!canManageUser(req.user, targetUser)) {
-        return next(new AppError(`You do not have permission to reset the password for this ${targetUser.role.replace(/_/g, ' ')}.`, 403));
+        return next(
+            new AppError(
+                `You do not have permission to reset the password for this ${targetUser.role.replace(/_/g, ' ')}.`,
+                403,
+            ),
+        );
     }
 
     // Hash the new password
@@ -453,11 +463,11 @@ export const forceResetPassword = catchAsync(async (req: Request, res: Response,
         action: 'FORCE_PASSWORD_RESET',
         resourceId: id as string,
         resource: 'USER',
-        details: { targetRole: targetUser.role }
+        details: { targetRole: targetUser.role },
     });
 
     res.status(200).json({
         status: 'success',
-        message: 'Password forcefully reset successfully.'
+        message: 'Password forcefully reset successfully.',
     });
 });

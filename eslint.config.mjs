@@ -11,8 +11,8 @@ export default tseslint.config(
         languageOptions: { globals: globals.node },
         rules: {
             '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
-            // Existing code uses `any` heavily; tightened to "error" once the foundation refactor has removed it.
-            '@typescript-eslint/no-explicit-any': 'warn',
+            // No implicit escape hatches: the few justified uses carry an eslint-disable with a reason.
+            '@typescript-eslint/no-explicit-any': 'error',
             'no-console': 'warn',
             eqeqeq: ['error', 'always'],
         },

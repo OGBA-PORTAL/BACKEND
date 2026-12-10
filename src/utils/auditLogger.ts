@@ -21,17 +21,15 @@ export const logAudit = async ({ userId, action, resource, resourceId, details, 
             userAgent = req.headers['user-agent'] || 'unknown';
         }
 
-        const { error } = await supabase
-            .from('audit_logs')
-            .insert({
-                userId,
-                action,
-                resource,
-                resourceId,
-                details,
-                ipAddress,
-                userAgent
-            });
+        const { error } = await supabase.from('audit_logs').insert({
+            userId,
+            action,
+            resource,
+            resourceId,
+            details,
+            ipAddress,
+            userAgent,
+        });
 
         if (error) {
             logger.error({ err: error }, 'Failed to write audit log');

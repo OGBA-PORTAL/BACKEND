@@ -7,7 +7,8 @@
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 type Filter = (row: Row) => boolean;
 /** Resolves 'a.b' paths so filters on embedded relations (e.g. users.churchId) work against seeded nested rows. */
-const get = (row: Row, col: string): unknown => col.split('.').reduce<unknown>((v, k) => (v as Row | undefined)?.[k], row);
+const get = (row: Row, col: string): unknown =>
+    col.split('.').reduce<unknown>((v, k) => (v as Row | undefined)?.[k], row);
 
 export class FakeDb {
     constructor(public tables: Record<string, Row[]> = {}) {}
@@ -33,7 +34,10 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
     private head = false;
     private wantCount = false;
 
-    constructor(private db: FakeDb, private table: string) {}
+    constructor(
+        private db: FakeDb,
+        private table: string,
+    ) {}
 
     select(_cols?: string, opts?: { count?: string; head?: boolean }) {
         if (this.action === 'select') this.action = 'select';
@@ -91,7 +95,9 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
             return { col, op, pattern: rest.join('.') };
         });
         this.filters.push((r) =>
-            terms.some(({ col, pattern }) => new RegExp(pattern.replace(/%/g, '.*'), 'i').test(String(get(r, col) ?? ''))),
+            terms.some(({ col, pattern }) =>
+                new RegExp(pattern.replace(/%/g, '.*'), 'i').test(String(get(r, col) ?? '')),
+            ),
         );
         return this;
     }

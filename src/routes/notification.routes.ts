@@ -5,7 +5,7 @@ import {
     getUserNotifications,
     markAsRead,
     markAllAsRead,
-    createNotification
+    createNotification,
 } from '../controllers/notification.controller.js';
 import { protect, restrictTo } from '../middleware/authMiddleware.js';
 

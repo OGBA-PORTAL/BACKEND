@@ -50,7 +50,9 @@ describe('A1: church admins manage their own members', () => {
         expect(status('x1')).toBe('PENDING_ACTIVATION');
     });
     it('bulk: activates only the chosen members inside their own church', async () => {
-        const res = await request(as(admin)).patch('/bulk').send({ status: 'ACTIVE', userIds: ['m1', 'x1', 'peer'] });
+        const res = await request(as(admin))
+            .patch('/bulk')
+            .send({ status: 'ACTIVE', userIds: ['m1', 'x1', 'peer'] });
         expect(res.status).toBe(200);
         expect(status('m1')).toBe('ACTIVE');
         expect(status('m2')).toBe('PENDING_ACTIVATION'); // not selected

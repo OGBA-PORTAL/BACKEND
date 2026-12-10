@@ -2,7 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { presentForAdmin, presentForMember, resultOutcome } from '../../src/domain/resultView.js';
 
 const assessed = { assessedAt: '2026-12-02T09:00:00Z' };
-const submitted = { id: 'a', status: 'SUBMITTED', score: 40, examScore: 50, ltcScore: 0, hikingScore: 0, totalPoints: 10, answers: { q: 1 }, questions: ['q'] };
+const submitted = {
+    id: 'a',
+    status: 'SUBMITTED',
+    score: 40,
+    examScore: 50,
+    ltcScore: 0,
+    hikingScore: 0,
+    totalPoints: 10,
+    answers: { q: 1 },
+    questions: ['q'],
+};
 
 describe('resultOutcome (A3)', () => {
     it('is pending — not failed — until an assessment has been entered', () => {
@@ -24,7 +34,8 @@ describe('resultOutcome (A3)', () => {
 describe('presentForMember (B1)', () => {
     it('leaks no score data before release', () => {
         const v = presentForMember({ ...submitted, ...assessed, passed: true }, false);
-        for (const f of ['score', 'examScore', 'ltcScore', 'hikingScore', 'totalPoints', 'passed']) expect(v[f]).toBeNull();
+        for (const f of ['score', 'examScore', 'ltcScore', 'hikingScore', 'totalPoints', 'passed'])
+            expect(v[f]).toBeNull();
         expect(v.answers).toBeUndefined();
         expect(v.statusDisplay).toBe('Submitted');
     });

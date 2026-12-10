@@ -5,7 +5,11 @@
  */
 export function buildSearchFilter(term: unknown, columns: string[]): string | null {
     if (typeof term !== 'string') return null;
-    const clean = term.replace(/[,()*%\\"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const clean = term
+        .replace(/[,()*%\\"]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 60);
     if (!clean) return null;
     return columns.map((c) => `${c}.ilike.%${clean}%`).join(',');
 }

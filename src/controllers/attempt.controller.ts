@@ -31,7 +31,8 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
         .single();
 
     if (examError || !exam) return next(new AppError('Exam not found', 404));
-    if (exam.status === 'PAUSED') return next(new AppError('This exam is currently paused by an administrator. Please wait.', 403));
+    if (exam.status === 'PAUSED')
+        return next(new AppError('This exam is currently paused by an administrator. Please wait.', 403));
     if (exam.status !== 'PUBLISHED') return next(new AppError('Exam is not active', 400));
 
     // Check exam date — prevent starting if date is in the future
@@ -47,8 +48,8 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
     }
 
     // Check eligibility (Rank Progression: User must take the exam for UserRankLevel + 1)
-    if (exam.rankId && exam.ranks && typeof (exam.ranks as any).level === 'number') {
-        const examRankLevel = (exam.ranks as any).level;
+    const examRankLevel = (exam.ranks as { level?: number } | null)?.level;
+    if (exam.rankId && typeof examRankLevel === 'number') {
         let userRankLevel = 0; // Default 0 for new members
 
         if (req.user.rankId) {
@@ -96,13 +97,11 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
         // We need to return them in the ORIGINAL ORDER if possible?
         // The `in` query does not guarantee order.
         // Let's re-sort them based on `storedQuestionIds` order to ensure index consistency if needed.
-        const questionMap = new Map(resumedQuestions.map(q => [q.id, q]));
-        const orderedQuestions = storedQuestionIds
-            .map(id => questionMap.get(id))
-            .filter(q => q !== undefined);
+        const questionMap = new Map(resumedQuestions.map((q) => [q.id, q]));
+        const orderedQuestions = storedQuestionIds.map((id) => questionMap.get(id)).filter((q) => q !== undefined);
 
         // Prepare response (Shuffle Options again for security)
-        const questionsForFrontend = orderedQuestions.map(q => {
+        const questionsForFrontend = orderedQuestions.map((q) => {
             const optionsWithId = toOptionViews(q.options, q.id);
             const shuffledOptions = shuffleArray(optionsWithId);
 
@@ -111,7 +110,7 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
                 text: q.text,
                 type: q.type,
                 points: q.points,
-                options: shuffledOptions
+                options: shuffledOptions,
             };
         });
 
@@ -127,8 +126,8 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
                 questions: questionsForFrontend,
                 resumed: true,
                 startedAt: existingAttempt.startedAt,
-                answers: existingAttempt.answers
-            }
+                answers: existingAttempt.answers,
+            },
         });
     }
 
@@ -152,7 +151,7 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
     const selectedQuestions = shuffledQuestions.slice(0, countToPick);
 
     // 4. Store IDs in Attempt (Freeze the set)
-    const questionIds = selectedQuestions.map(q => q.id);
+    const questionIds = selectedQuestions.map((q) => q.id);
 
     // 5. Create Attempt Record
     const { data: attempt, error: attemptError } = await supabase
@@ -162,7 +161,7 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
             examId,
             questions: questionIds, // Store the specific question IDs
             status: 'STARTED',
-            startedAt: new Date().toISOString()
+            startedAt: new Date().toISOString(),
         })
         .select()
         .single();
@@ -171,11 +170,11 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
 
     // 6. Prepare Response (Shuffle Options)
     // We send data to frontend: { attemptId, questions: [...] }
-    // Each question options should be shuffled? 
+    // Each question options should be shuffled?
     // Actually, sending simple strings ["A", "B", "C"] is risky if we shuffle them because index changes.
     // Better: Send options as objects { id: 0, text: "A" }, { id: 1, text: "B" } shuffled.
 
-    const questionsForFrontend = selectedQuestions.map(q => {
+    const questionsForFrontend = selectedQuestions.map((q) => {
         const optionsWithId = toOptionViews(q.options, q.id);
 
         // Shuffle options
@@ -186,7 +185,7 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
             text: q.text,
             type: q.type,
             points: q.points,
-            options: shuffledOptions // [{id: 2, text: "C"}, {id: 0, text: "A"}...]
+            options: shuffledOptions, // [{id: 2, text: "C"}, {id: 0, text: "A"}...]
         };
     });
 
@@ -201,8 +200,8 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
             timeLeftSeconds: durationSecs, // Full time
             questions: questionsForFrontend,
             startedAt: attempt.startedAt,
-            answers: {}
-        }
+            answers: {},
+        },
     });
 });
 
@@ -219,7 +218,10 @@ export const submitAttempt = catchAsync(async (req: Request, res: Response, next
         .single();
 
     if (fetchError || !attempt) return next(new AppError('Attempt not found', 404));
-    if (attempt?.exams?.status === 'PAUSED') return next(new AppError('This exam is currently paused by an administrator. You cannot submit right now.', 403));
+    if (attempt?.exams?.status === 'PAUSED')
+        return next(
+            new AppError('This exam is currently paused by an administrator. You cannot submit right now.', 403),
+        );
     if (attempt.status === 'SUBMITTED') return next(new AppError('Attempt already submitted', 400));
 
     // Fetch the actual questions that were assigned to this attempt
@@ -247,7 +249,7 @@ export const submitAttempt = catchAsync(async (req: Request, res: Response, next
             totalPoints: maxScore,
             status: 'SUBMITTED',
             submittedAt: new Date().toISOString(),
-            answers // Store user answers
+            answers, // Store user answers
         })
         .eq('id', attemptId)
         .eq('status', 'STARTED') // guards against a double submit racing past the check above
@@ -259,8 +261,8 @@ export const submitAttempt = catchAsync(async (req: Request, res: Response, next
     res.status(200).json({
         status: 'success',
         data: {
-            message: 'Exam submitted successfully for grading.'
-        }
+            message: 'Exam submitted successfully for grading.',
+        },
     });
 });
 

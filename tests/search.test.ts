@@ -41,7 +41,14 @@ describe('GET /users pagination', () => {
     beforeEach(() => {
         db = createFakeSupabase({
             users: Array.from({ length: 7 }, (_, i) => ({
-                id: `u${i}`, firstName: i % 2 ? 'Ada' : 'Tunde', lastName: `L${i}`, raNumber: `RA/${i}`, role: 'RA', status: 'ACTIVE', churchId: i < 4 ? 'c1' : 'c2', createdAt: `2026-01-0${i + 1}`,
+                id: `u${i}`,
+                firstName: i % 2 ? 'Ada' : 'Tunde',
+                lastName: `L${i}`,
+                raNumber: `RA/${i}`,
+                role: 'RA',
+                status: 'ACTIVE',
+                churchId: i < 4 ? 'c1' : 'c2',
+                createdAt: `2026-01-0${i + 1}`,
             })),
         });
     });

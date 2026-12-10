@@ -1,4 +1,3 @@
-
 import { supabase } from '../src/config/supabase.js';
 
 const BASE_URL = 'http://localhost:3000/api';
@@ -16,7 +15,7 @@ const request = async (method: string, endpoint: string, token: string | null, b
     const res = await fetch(`${BASE_URL}${endpoint}`, {
         method,
         headers,
-        body: body ? JSON.stringify(body) : undefined
+        body: body ? JSON.stringify(body) : undefined,
     });
 
     const data = await res.json();
@@ -34,7 +33,7 @@ const runVerification = async () => {
         console.log('🔑 Logging in as System Admin...');
         const adminLogin = await request('POST', '/auth/login', null, {
             raNumber: 'RA/OGBA/HQ/2026/ADMIN', // From seedAdmin.ts output
-            password: process.env.ADMIN_PASSWORD ?? ''
+            password: process.env.ADMIN_PASSWORD ?? '',
         });
         adminToken = adminLogin.token;
 
@@ -48,19 +47,27 @@ const runVerification = async () => {
             duration: 30,
             passMark: 50,
             questionCount: 2,
-            description: "Test Exam API"
+            description: 'Test Exam API',
         });
         createdExamId = examRes.data.exam.id;
         console.log(`✅ Exam Created: ${createdExamId}`);
 
         // 2. Add Questions
         await request('POST', `/exams/${createdExamId}/questions`, adminToken, {
-            examId: createdExamId, text: "What is 2+2?", type: "MCQ",
-            options: ["3", "4", "5", "6"], correctOption: 1, points: 5
+            examId: createdExamId,
+            text: 'What is 2+2?',
+            type: 'MCQ',
+            options: ['3', '4', '5', '6'],
+            correctOption: 1,
+            points: 5,
         });
         await request('POST', `/exams/${createdExamId}/questions`, adminToken, {
-            examId: createdExamId, text: "Who built the Ark?", type: "MCQ",
-            options: ["Noah", "Moses", "David", "Jesus"], correctOption: 0, points: 5
+            examId: createdExamId,
+            text: 'Who built the Ark?',
+            type: 'MCQ',
+            options: ['Noah', 'Moses', 'David', 'Jesus'],
+            correctOption: 0,
+            points: 5,
         });
 
         // 3. Publish
@@ -75,8 +82,11 @@ const runVerification = async () => {
         // We use a random name to avoid conflict.
         const randomSuffix = Math.floor(Math.random() * 1000);
         const raSignup = await request('POST', '/auth/signup', null, {
-            firstName: `Verify${randomSuffix}`, lastName: "Student",
-            churchId, rankId, password: RA_PASS
+            firstName: `Verify${randomSuffix}`,
+            lastName: 'Student',
+            churchId,
+            rankId,
+            password: RA_PASS,
         });
         const raToken = raSignup.token;
         createdUserId = raSignup.data.user.id;
@@ -91,11 +101,11 @@ const runVerification = async () => {
         // 6. Submit
         const answers: any = {};
         for (const q of questions) {
-            if (q.text.includes("2+2")) {
-                const optIndex = q.options.findIndex((o: any) => o.text === "4");
+            if (q.text.includes('2+2')) {
+                const optIndex = q.options.findIndex((o: any) => o.text === '4');
                 answers[q.id] = q.options[optIndex].id;
-            } else if (q.text.includes("Ark")) {
-                const optIndex = q.options.findIndex((o: any) => o.text === "Noah");
+            } else if (q.text.includes('Ark')) {
+                const optIndex = q.options.findIndex((o: any) => o.text === 'Noah');
                 answers[q.id] = q.options[optIndex].id;
             }
         }
@@ -117,7 +127,6 @@ const runVerification = async () => {
         }
 
         console.log('🎉 VERIFICATION SUCCESSFUL!');
-
     } catch (error: any) {
         console.error('❌ Verification Failed:', error.message);
     } finally {

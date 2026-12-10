@@ -5,7 +5,10 @@ dotenv.config();
 
 const envSchema = z.object({
     NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-    PORT: z.string().transform((val) => parseInt(val, 10)).default(3000),
+    PORT: z
+        .string()
+        .transform((val) => parseInt(val, 10))
+        .default(3000),
     SUPABASE_URL: z.string().url('SUPABASE_URL must be a valid URL'),
     SUPABASE_ANON_KEY: z.string().min(1, 'SUPABASE_ANON_KEY is required'),
     SUPABASE_SERVICE_ROLE_KEY: z.string().min(1, 'SUPABASE_SERVICE_ROLE_KEY is required'),
@@ -18,6 +21,7 @@ const envSchema = z.object({
 const parsedEnv = envSchema.safeParse(process.env);
 
 if (!parsedEnv.success) {
+    // eslint-disable-next-line no-console -- the logger itself needs a valid env, so this runs before it exists
     console.error('❌ Invalid environment variables:', JSON.stringify(parsedEnv.error.format(), null, 2));
     process.exit(1);
 }

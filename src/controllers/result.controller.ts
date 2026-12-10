@@ -16,11 +16,13 @@ export const getAllResults = catchAsync(async (req: Request, res: Response, next
     // `!inner` on users lets us filter by the member's church while keeping every other filter and the ordering (D3).
     let query = supabase
         .from('exam_attempts')
-        .select(`
+        .select(
+            `
             *,
             users:userId!inner (firstName, lastName, raNumber, churchId, rankId, churches:churchId(name)),
             exams:examId (title, passMark)
-        `)
+        `,
+        )
         .eq('status', 'SUBMITTED')
         .order('submittedAt', { ascending: false });
 
@@ -35,7 +37,7 @@ export const getAllResults = catchAsync(async (req: Request, res: Response, next
     res.status(200).json({
         status: 'success',
         results: results.length,
-        data: { results: results.map(presentForAdmin) }
+        data: { results: results.map(presentForAdmin) },
     });
 });
 
@@ -50,11 +52,13 @@ export const getChurchResults = catchAsync(async (req: Request, res: Response, n
 
     let query = supabase
         .from('exam_attempts')
-        .select(`
+        .select(
+            `
             *,
             users:userId!inner (firstName, lastName, raNumber, churchId, rankId, churches:churchId(name)),
             exams:examId!inner (title, passMark, resultsReleased)
-        `)
+        `,
+        )
         .eq('users.churchId', churchId)
         .eq('exams.resultsReleased', true)
         .eq('isWithheld', false) // Hide withheld results from church admins
@@ -70,7 +74,7 @@ export const getChurchResults = catchAsync(async (req: Request, res: Response, n
     res.status(200).json({
         status: 'success',
         results: results.length,
-        data: { results: results.map((r) => presentForMember(r, true)) }
+        data: { results: results.map((r) => presentForMember(r, true)) },
     });
 });
 
@@ -81,10 +85,12 @@ export const getMyResults = catchAsync(async (req: Request, res: Response, next:
     // Fetch attempts (both active and submitted)
     const { data: attempts, error } = await supabase
         .from('exam_attempts')
-        .select(`
+        .select(
+            `
             *,
             exams:examId (title, passMark, resultsReleased)
-        `)
+        `,
+        )
         .eq('userId', userId)
         .order('submittedAt', { ascending: false });
 
@@ -96,7 +102,7 @@ export const getMyResults = catchAsync(async (req: Request, res: Response, next:
     res.status(200).json({
         status: 'success',
         results: sanitizedResults.length,
-        data: { results: sanitizedResults }
+        data: { results: sanitizedResults },
     });
 });
 
@@ -120,12 +126,12 @@ export const releaseResults = catchAsync(async (req: Request, res: Response, nex
         action: release ? 'RELEASE_RESULTS' : 'HIDE_RESULTS',
         resource: 'exams',
         resourceId: examId,
-        req
+        req,
     });
 
     res.status(200).json({
         status: 'success',
-        data: { exam }
+        data: { exam },
     });
 });
 
@@ -145,10 +151,7 @@ export const deleteResult = catchAsync(async (req: Request, res: Response, next:
     }
 
     // Delete the attempt
-    const { error: deleteError } = await supabase
-        .from('exam_attempts')
-        .delete()
-        .eq('id', id);
+    const { error: deleteError } = await supabase.from('exam_attempts').delete().eq('id', id);
 
     if (deleteError) return next(new AppError(deleteError.message, 500));
 
@@ -158,12 +161,12 @@ export const deleteResult = catchAsync(async (req: Request, res: Response, next:
         action: 'DELETE_RESULT',
         resource: 'exam_attempts',
         resourceId: id as string,
-        req
+        req,
     });
 
     res.status(204).json({
         status: 'success',
-        data: null
+        data: null,
     });
 });
 
@@ -174,11 +177,13 @@ export const getDetailedResult = catchAsync(async (req: Request, res: Response, 
     // Fetch the attempt with related user and exam info
     const { data: attempt, error: attemptError } = await supabase
         .from('exam_attempts')
-        .select(`
+        .select(
+            `
             *,
             users:userId (firstName, lastName, raNumber, churchId, ranks:rankId(name, level)),
             exams:examId (title, passMark, questionCount, duration, resultsReleased, ranks:rankId(name, level))
-        `)
+        `,
+        )
         .eq('id', id)
         .single();
 
@@ -208,7 +213,10 @@ export const getDetailedResult = catchAsync(async (req: Request, res: Response, 
             return next(new AppError('This result is still being assessed.', 403));
         }
     }
-    const visibleAttempt = req.user.role === 'RA' || req.user.role === 'CHURCH_ADMIN' ? presentForMember(attempt, true) : presentForAdmin(attempt);
+    const visibleAttempt =
+        req.user.role === 'RA' || req.user.role === 'CHURCH_ADMIN'
+            ? presentForMember(attempt, true)
+            : presentForAdmin(attempt);
 
     const questionIds = attempt.questions || [];
     const studentAnswers = attempt.answers || {};
@@ -216,7 +224,7 @@ export const getDetailedResult = catchAsync(async (req: Request, res: Response, 
     if (questionIds.length === 0) {
         return res.status(200).json({
             status: 'success',
-            data: { attempt: visibleAttempt, questions: [] }
+            data: { attempt: visibleAttempt, questions: [] },
         });
     }
 
@@ -231,7 +239,7 @@ export const getDetailedResult = catchAsync(async (req: Request, res: Response, 
     }
 
     // Format the questions to include what the student picked
-    const detailedQuestions = questions.map(q => {
+    const detailedQuestions = questions.map((q) => {
         const optionsWithIndex = toOptionViews(q.options, q.id);
 
         const studentAnswerId = studentAnswers[q.id] !== undefined ? studentAnswers[q.id] : null;
@@ -246,7 +254,7 @@ export const getDetailedResult = catchAsync(async (req: Request, res: Response, 
             isCorrect,
             pointsText: `${isCorrect ? q.points : 0}/${q.points}`,
             pointsAchieved: isCorrect ? q.points : 0,
-            pointsMax: q.points
+            pointsMax: q.points,
         };
     });
 
@@ -254,8 +262,8 @@ export const getDetailedResult = catchAsync(async (req: Request, res: Response, 
         status: 'success',
         data: {
             attempt: visibleAttempt,
-            questions: detailedQuestions
-        }
+            questions: detailedQuestions,
+        },
     });
 });
 
@@ -279,7 +287,7 @@ export const toggleWithhold = catchAsync(async (req: Request, res: Response, nex
         action: isWithheld ? 'WITHHOLD_RESULT' : 'UNWITHHOLD_RESULT',
         resource: 'exam_attempts',
         resourceId: id as string,
-        req
+        req,
     });
 
     // Notify the student
@@ -288,7 +296,7 @@ export const toggleWithhold = catchAsync(async (req: Request, res: Response, nex
             [updated.userId],
             'Result Withheld',
             `Your result for ${Array.isArray(updated.exams) ? updated.exams[0]?.title : updated.exams?.title} has been withheld for review by the administrators.`,
-            'ALERT'
+            'ALERT',
         );
     } else if (updated.exams?.resultsReleased) {
         // Only notify about availability if the results are generally released
@@ -296,13 +304,13 @@ export const toggleWithhold = catchAsync(async (req: Request, res: Response, nex
             [updated.userId],
             'Result Released',
             `Your result for ${Array.isArray(updated.exams) ? updated.exams[0]?.title : updated.exams?.title} is now available.`,
-            'INFO'
+            'INFO',
         );
     }
 
     res.status(200).json({
         status: 'success',
-        data: { attempt: updated }
+        data: { attempt: updated },
     });
 });
 
@@ -332,12 +340,12 @@ export const updateAssessment = catchAsync(async (req: Request, res: Response, n
 
     const { data: updated, error } = await supabase
         .from('exam_attempts')
-        .update({ 
-            ltcScore: cleanLtc, 
-            hikingScore: cleanHiking, 
+        .update({
+            ltcScore: cleanLtc,
+            hikingScore: cleanHiking,
             score: finalScore,
             passed,
-            assessedAt: new Date().toISOString()
+            assessedAt: new Date().toISOString(),
         })
         .eq('id', id)
         .select(`*, exams:examId(title)`)
@@ -356,7 +364,7 @@ export const updateAssessment = catchAsync(async (req: Request, res: Response, n
         action: 'UPDATE_ASSESSMENT',
         resource: 'exam_attempts',
         resourceId: id as string,
-        req
+        req,
     });
 
     // Notify the student
@@ -364,12 +372,12 @@ export const updateAssessment = catchAsync(async (req: Request, res: Response, n
         [updated.userId],
         'Result Updated',
         `Your final grade for ${Array.isArray(updated.exams) ? updated.exams[0]?.title : updated.exams?.title} has been updated following assessment review.`,
-        'INFO'
+        'INFO',
     );
 
     res.status(200).json({
         status: 'success',
-        data: { attempt: updated }
+        data: { attempt: updated },
     });
 });
 
@@ -381,57 +389,59 @@ export const bulkUpdateAssessments = catchAsync(async (req: Request, res: Respon
         return next(new AppError('Invalid updates format', 400));
     }
 
-    const results = await Promise.all(updates.map(async (u) => {
-        const { id, ltcScore, hikingScore } = u;
+    const results = await Promise.all(
+        updates.map(async (u) => {
+            const { id, ltcScore, hikingScore } = u;
 
-        // Fetch examScore and passMark
-        const { data: attempt } = await supabase
-            .from('exam_attempts')
-            .select(`examScore, exams:examId(passMark)`)
-            .eq('id', id)
-            .single();
+            // Fetch examScore and passMark
+            const { data: attempt } = await supabase
+                .from('exam_attempts')
+                .select(`examScore, exams:examId(passMark)`)
+                .eq('id', id)
+                .single();
 
-        if (!attempt) return null;
+            if (!attempt) return null;
 
-        const cleanLtc = cleanAssessmentScore(ltcScore, LTC_MAX);
-        const cleanHiking = cleanAssessmentScore(hikingScore, HIKING_MAX);
-        const examsObj = Array.isArray(attempt.exams) ? attempt.exams[0] : attempt.exams;
-        const { score: finalScore, passed } = computeResult({
-            examPercentage: attempt.examScore,
-            ltcScore: cleanLtc,
-            hikingScore: cleanHiking,
-            passMark: examsObj?.passMark,
-        });
-
-        const { data: updated } = await supabase
-            .from('exam_attempts')
-            .update({ 
+            const cleanLtc = cleanAssessmentScore(ltcScore, LTC_MAX);
+            const cleanHiking = cleanAssessmentScore(hikingScore, HIKING_MAX);
+            const examsObj = Array.isArray(attempt.exams) ? attempt.exams[0] : attempt.exams;
+            const { score: finalScore, passed } = computeResult({
+                examPercentage: attempt.examScore,
                 ltcScore: cleanLtc,
                 hikingScore: cleanHiking,
-                score: finalScore,
-                passed,
-                assessedAt: new Date().toISOString()
-            })
-            .eq('id', id)
-            .select()
-            .single();
+                passMark: examsObj?.passMark,
+            });
 
-        return updated;
-    }));
+            const { data: updated } = await supabase
+                .from('exam_attempts')
+                .update({
+                    ltcScore: cleanLtc,
+                    hikingScore: cleanHiking,
+                    score: finalScore,
+                    passed,
+                    assessedAt: new Date().toISOString(),
+                })
+                .eq('id', id)
+                .select()
+                .single();
+
+            return updated;
+        }),
+    );
 
     // Filter out nulls and Audit Log
-    const successful = results.filter(r => r !== null);
-    
+    const successful = results.filter((r) => r !== null);
+
     await logAudit({
         userId: req.user.id,
         action: 'BULK_UPDATE_ASSESSMENT',
         resource: 'exam_attempts',
         details: { count: successful.length },
-        req
+        req,
     });
 
     res.status(200).json({
         status: 'success',
-        data: { count: successful.length }
+        data: { count: successful.length },
     });
 });

@@ -8,9 +8,13 @@ import { AppError } from '../src/utils/AppError.js';
 
 const app = express();
 app.use(express.json());
-app.post('/echo', validate({ body: z.object({ name: z.string().min(2), age: z.coerce.number().int().optional() }) }), (req, res) => {
-    res.json(req.body);
-});
+app.post(
+    '/echo',
+    validate({ body: z.object({ name: z.string().min(2), age: z.coerce.number().int().optional() }) }),
+    (req, res) => {
+        res.json(req.body);
+    },
+);
 app.get('/app-error', () => {
     throw new AppError('nope', 403);
 });

@@ -10,6 +10,12 @@ const router = express.Router();
 router.get('/', churchController.listChurches);
 
 // Protected route to create churches
-router.post('/', authMiddleware.protect, authMiddleware.restrictTo('ASSOCIATION_OFFICER', 'SYSTEM_ADMIN'), validate({ body: v.createChurchBody }), churchController.createChurch);
+router.post(
+    '/',
+    authMiddleware.protect,
+    authMiddleware.restrictTo('ASSOCIATION_OFFICER', 'SYSTEM_ADMIN'),
+    validate({ body: v.createChurchBody }),
+    churchController.createChurch,
+);
 
 export default router;

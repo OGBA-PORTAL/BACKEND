@@ -21,8 +21,14 @@ describe('gradeAnswers', () => {
 
 describe('computeResult (80/10/10)', () => {
     it('weights the exam at 80% and adds LTC and Hiking', () => {
-        expect(computeResult({ examPercentage: 100, ltcScore: 10, hikingScore: 10, passMark: 50 })).toEqual({ score: 100, passed: true });
-        expect(computeResult({ examPercentage: 50, ltcScore: 5, hikingScore: 5, passMark: 50 })).toEqual({ score: 50, passed: true });
+        expect(computeResult({ examPercentage: 100, ltcScore: 10, hikingScore: 10, passMark: 50 })).toEqual({
+            score: 100,
+            passed: true,
+        });
+        expect(computeResult({ examPercentage: 50, ltcScore: 5, hikingScore: 5, passMark: 50 })).toEqual({
+            score: 50,
+            passed: true,
+        });
     });
     it('fails below the pass mark and passes exactly at it', () => {
         expect(computeResult({ examPercentage: 60, ltcScore: 0, hikingScore: 0, passMark: 50 }).passed).toBe(false); // 48
@@ -32,10 +38,15 @@ describe('computeResult (80/10/10)', () => {
         expect(computeResult({ examPercentage: 0, ltcScore: 500, hikingScore: 500, passMark: 50 }).score).toBe(20);
     });
     it('treats junk input as zero', () => {
-        expect(computeResult({ examPercentage: undefined, ltcScore: 'abc', hikingScore: -4, passMark: null })).toEqual({ score: 0, passed: false });
+        expect(computeResult({ examPercentage: undefined, ltcScore: 'abc', hikingScore: -4, passMark: null })).toEqual({
+            score: 0,
+            passed: false,
+        });
     });
     it('defaults the pass mark to 50', () => {
-        expect(computeResult({ examPercentage: 100, ltcScore: 0, hikingScore: 0, passMark: undefined }).passed).toBe(true); // 80
+        expect(computeResult({ examPercentage: 100, ltcScore: 0, hikingScore: 0, passMark: undefined }).passed).toBe(
+            true,
+        ); // 80
     });
 });
 

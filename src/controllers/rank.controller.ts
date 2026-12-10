@@ -4,10 +4,7 @@ import { catchAsync } from '../utils/catchAsync.js';
 import { AppError } from '../utils/AppError.js';
 
 export const listRanks = catchAsync(async (req: Request, res: Response) => {
-    const { data: ranks, error } = await supabase
-        .from('ranks')
-        .select('*')
-        .order('level', { ascending: true }); // Order by level (1, 2, 3...)
+    const { data: ranks, error } = await supabase.from('ranks').select('*').order('level', { ascending: true }); // Order by level (1, 2, 3...)
 
     if (error) {
         throw new AppError(error.message, 500);

@@ -6,7 +6,7 @@ async function seed() {
         console.log('Fetching a church and a rank...');
         const { data: churches } = await supabase.from('churches').select('id').limit(1);
         const { data: ranks } = await supabase.from('ranks').select('id').eq('level', 1).limit(1);
-        
+
         if (!churches?.length || !ranks?.length) {
             console.error('No churches or ranks found in the DB. Please create them first.');
             process.exit(1);
@@ -25,9 +25,9 @@ async function seed() {
             password: 'password123',
             role: 'RA',
             churchId,
-            rankId
+            rankId,
         });
-        
+
         // Also automatically activate them so they can log in immediately
         const { error: activeError } = await supabase.from('users').update({ status: 'ACTIVE' }).eq('id', user.id);
         if (activeError) throw activeError;

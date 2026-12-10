@@ -25,7 +25,8 @@ const newGroup = (): Group => ({
 });
 
 /** Adds one (already presented) attempt to a report group. Averages cover assessed attempts only. */
-function addToGroup(group: Group, a: Record<string, any>) { // eslint-disable-line @typescript-eslint/no-explicit-any
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- dynamic shape from an untyped select
+function addToGroup(group: Group, a: Record<string, any>) {
     const assessed = a.outcome === 'PASSED' || a.outcome === 'FAILED';
     group.members.push({
         attemptId: a.id,
@@ -52,11 +53,13 @@ const ensure = <T>(obj: Record<string, T>, key: string, make: () => T): T => (ob
 export const getGlobalReport = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     const { data: attempts, error } = await supabase
         .from('exam_attempts')
-        .select(`
+        .select(
+            `
             *,
             users:userId!inner (firstName, lastName, raNumber, churchId, rankId, churches:churchId(name), ranks:rankId(name, level)),
             exams:examId!inner (title, passMark)
-        `)
+        `,
+        )
         .eq('isWithheld', false)
         .eq('status', 'SUBMITTED');
 
@@ -81,11 +84,13 @@ export const getChurchReport = catchAsync(async (req: Request, res: Response, ne
 
     const { data: attempts, error } = await supabase
         .from('exam_attempts')
-        .select(`
+        .select(
+            `
             *,
             users:userId!inner (firstName, lastName, raNumber, churchId, rankId, ranks:rankId(name, level)),
             exams:examId!inner (title, passMark, resultsReleased)
-        `)
+        `,
+        )
         .eq('users.churchId', churchId)
         .eq('exams.resultsReleased', true) // Church admins only see released reports
         .eq('isWithheld', false)

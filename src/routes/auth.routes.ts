@@ -7,7 +7,10 @@ import * as authMiddleware from '../middleware/authMiddleware.js';
 
 const router = express.Router();
 
-const adminOnly = [authMiddleware.protect, authMiddleware.restrictTo('CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN')];
+const adminOnly = [
+    authMiddleware.protect,
+    authMiddleware.restrictTo('CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN'),
+];
 
 router.post('/signup', ...adminOnly, validate({ body: v.registerBody }), authController.signup);
 router.post('/register', ...adminOnly, validate({ body: v.registerBody }), authController.signup); // alias used by frontend

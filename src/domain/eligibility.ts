@@ -7,7 +7,10 @@ export interface EligibilityResult {
 }
 
 /** New members without a rank are treated as level 0, so their next exam is level 1. */
-export function checkExamEligibility(memberRankLevel: number | null | undefined, examRankLevel: number): EligibilityResult {
+export function checkExamEligibility(
+    memberRankLevel: number | null | undefined,
+    examRankLevel: number,
+): EligibilityResult {
     const nextLevel = (memberRankLevel ?? 0) + 1;
     if (examRankLevel === nextLevel) return { eligible: true, nextLevel };
     return {

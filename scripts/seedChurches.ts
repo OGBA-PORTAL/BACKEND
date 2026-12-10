@@ -19,11 +19,7 @@ const seedChurches = async () => {
 
     for (const church of churches) {
         // Check if exists by code
-        const { data: existing } = await supabase
-            .from('churches')
-            .select('id')
-            .eq('code', church.code)
-            .single();
+        const { data: existing } = await supabase.from('churches').select('id').eq('code', church.code).single();
 
         if (existing) {
             console.log(`Skipping ${church.name} (${church.code}) - Already exists.`);

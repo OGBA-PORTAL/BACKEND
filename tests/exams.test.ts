@@ -7,7 +7,8 @@ import { testUser } from './helpers/testUser.js';
 let db: FakeDb;
 vi.mock('../src/config/supabase.js', () => ({ supabase: { from: (t: string) => db.from(t) } }));
 
-const { createExam, deleteExam, releaseExamResults, retractExamResults } = await import('../src/controllers/exam.controller.js');
+const { createExam, deleteExam, releaseExamResults, retractExamResults } =
+    await import('../src/controllers/exam.controller.js');
 const { errorHandler } = await import('../src/middleware/errorHandler.js');
 
 const app = express();
@@ -31,7 +32,10 @@ beforeEach(() => {
             { id: 'old', title: 'Old', rankId: 'r2', status: 'COMPLETED', resultsReleased: true },
             { id: 'empty', title: 'Empty', rankId: 'r3', status: 'DRAFT' },
         ],
-        exam_attempts: [{ id: 'a1', examId: 'live', userId: 'u1' }, { id: 'a2', examId: 'old', userId: 'u1' }],
+        exam_attempts: [
+            { id: 'a1', examId: 'live', userId: 'u1' },
+            { id: 'a2', examId: 'old', userId: 'u1' },
+        ],
         questions: [{ id: 'q1', examId: 'empty' }],
         audit_logs: [],
     });
@@ -42,7 +46,9 @@ describe('B6: archive instead of delete', () => {
         expect((await request(app).post('/exams').send(body)).status).toBe(400);
     });
     it('allows a new exam once the previous one for that rank is COMPLETED', async () => {
-        const res = await request(app).post('/exams').send({ ...body, rankId: 'r2' });
+        const res = await request(app)
+            .post('/exams')
+            .send({ ...body, rankId: 'r2' });
         expect(res.status).toBe(201);
         expect(db.tables.exams.some((e) => e.id === 'old' && e.status === 'COMPLETED')).toBe(true);
     });

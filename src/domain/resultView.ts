@@ -30,6 +30,10 @@ const SENSITIVE_FIELDS = ['score', 'totalPoints', 'passed', 'examScore', 'ltcSco
 /** Internal bookkeeping that members never need. */
 const INTERNAL_FIELDS = ['answers', 'questions'] as const;
 
+// Attempts come from untyped Supabase selects with embedded relations, so their shape is genuinely dynamic.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type MemberView = Record<string, any> & { outcome: string; statusDisplay: string };
+
 type Attempt = Record<string, unknown> & AttemptLike & { isWithheld?: boolean | null };
 
 /**
@@ -38,7 +42,7 @@ type Attempt = Record<string, unknown> & AttemptLike & { isWithheld?: boolean | 
  * - released but not yet assessed → no scores either (a provisional 80% score would look like a failure)
  * - released and assessed → full scores
  */
-export function presentForMember<T extends Attempt>(attempt: T, resultsReleased: boolean): Record<string, any> & { outcome: string; statusDisplay: string } { // eslint-disable-line @typescript-eslint/no-explicit-any
+export function presentForMember<T extends Attempt>(attempt: T, resultsReleased: boolean): MemberView {
     const base: Record<string, unknown> = { ...attempt };
     for (const f of INTERNAL_FIELDS) delete base[f];
 

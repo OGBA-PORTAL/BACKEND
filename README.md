@@ -20,13 +20,13 @@ Without `ADMIN_PASSWORD` a random password is generated and printed once.
 
 ## Quality checks
 
-| Command | What it does |
-|---|---|
-| `npm run typecheck` | TypeScript, including tests |
-| `npm run lint` | ESLint |
-| `npm test` | Vitest (unit + route-level tests; no network or real database needed) |
-| `npm run build` | Compile to `dist/` |
-| `npm run check` | All of the above — what CI runs on every pull request |
+| Command             | What it does                                                          |
+| ------------------- | --------------------------------------------------------------------- |
+| `npm run typecheck` | TypeScript, including tests                                           |
+| `npm run lint`      | ESLint                                                                |
+| `npm test`          | Vitest (unit + route-level tests; no network or real database needed) |
+| `npm run build`     | Compile to `dist/`                                                    |
+| `npm run check`     | All of the above — what CI runs on every pull request                 |
 
 ## Layout
 
@@ -44,7 +44,7 @@ tests/           Vitest; tests/helpers/fakeSupabase.ts is an in-memory stand-in 
 ## Rules that matter
 
 - **Roles:** a user may only act on roles strictly below their own; church admins are confined to their church (`src/domain/roles.ts`).
-- **Grading:** final score = exam % × 0.8 + LTC (0–10) + Hiking (0–10). An attempt stays *pending assessment*, never "failed",
+- **Grading:** final score = exam % × 0.8 + LTC (0–10) + Hiking (0–10). An attempt stays _pending assessment_, never "failed",
   until LTC/Hiking are entered. Members see scores only when results are released, not withheld, and assessed.
 - **Promotion exams:** a member may only sit the exam for their exact next rank.
 - **Exam clock:** enforced on the server; late submissions only count answers autosaved in time.

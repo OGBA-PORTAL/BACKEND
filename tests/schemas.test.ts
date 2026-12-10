@@ -3,12 +3,20 @@ import * as s from '../src/validation/schemas.js';
 
 describe('validation schemas', () => {
     it('register: normalises empty ids to null and rejects short passwords', () => {
-        const ok = s.registerBody.parse({ firstName: ' Ada ', lastName: 'Obi', password: 'secret1', churchId: '', rankId: '' });
+        const ok = s.registerBody.parse({
+            firstName: ' Ada ',
+            lastName: 'Obi',
+            password: 'secret1',
+            churchId: '',
+            rankId: '',
+        });
         expect(ok).toMatchObject({ firstName: 'Ada', churchId: null, rankId: null });
         expect(() => s.registerBody.parse({ firstName: 'A', lastName: 'B', password: '123' })).toThrow();
     });
     it('register: rejects unknown roles', () => {
-        expect(() => s.registerBody.parse({ firstName: 'A', lastName: 'B', password: 'secret1', role: 'GLOBAL_ADMIN' })).toThrow();
+        expect(() =>
+            s.registerBody.parse({ firstName: 'A', lastName: 'B', password: 'secret1', role: 'GLOBAL_ADMIN' }),
+        ).toThrow();
     });
     it('assessment: LTC and Hiking are capped at 10', () => {
         expect(s.assessmentBody.parse({ ltcScore: '10', hikingScore: 0 })).toEqual({ ltcScore: 10, hikingScore: 0 });

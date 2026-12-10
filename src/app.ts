@@ -23,12 +23,19 @@ if (env.NODE_ENV === 'production') app.set('trust proxy', 1);
 
 // Middleware
 app.use(helmet());
-app.use(cors({
-    origin: env.NODE_ENV === 'production'
-        ? [process.env.FRONTEND_URL || 'https://ogbafrontend.vercel.app', 'https://raogba.org', 'https://www.raogba.org']
-        : '*', // Allow Vercel frontend in production
-    credentials: true,
-}));
+app.use(
+    cors({
+        origin:
+            env.NODE_ENV === 'production'
+                ? [
+                      process.env.FRONTEND_URL || 'https://ogbafrontend.vercel.app',
+                      'https://raogba.org',
+                      'https://www.raogba.org',
+                  ]
+                : '*', // Allow Vercel frontend in production
+        credentials: true,
+    }),
+);
 app.use(morgan(env.NODE_ENV === 'production' ? 'combined' : 'dev', { skip: () => env.NODE_ENV === 'test' }));
 app.use(express.json());
 app.use(cookieParser(env.COOKIE_SECRET));

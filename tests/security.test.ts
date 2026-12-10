@@ -31,9 +31,18 @@ const asUser = (user: Record<string, unknown>) => {
 
 beforeEach(async () => {
     db = createFakeSupabase({
-        churches: [{ id: 'c1', code: 'AAA' }, { id: 'c2', code: 'BBB' }],
+        churches: [
+            { id: 'c1', code: 'AAA' },
+            { id: 'c2', code: 'BBB' },
+        ],
         users: [
-            { id: 'u1', role: 'RA', churchId: 'c1', password: await bcrypt.hash('oldpass1', 4), passwordChangedAt: null },
+            {
+                id: 'u1',
+                role: 'RA',
+                churchId: 'c1',
+                password: await bcrypt.hash('oldpass1', 4),
+                passwordChangedAt: null,
+            },
             { id: 'u2', role: 'RA', churchId: 'c1', password: 'x', passwordChangedAt: null },
         ],
         notifications: [],
@@ -44,16 +53,32 @@ describe('B4/B8: registration', () => {
     const body = { firstName: 'Ada', lastName: 'Obi', password: 'secret1', churchId: 'c1' };
 
     it('an association officer cannot create a System Admin (B4)', async () => {
-        const res = await request(asUser({ id: 'o1', role: 'ASSOCIATION_OFFICER' })).post('/register').send({ ...body, role: 'SYSTEM_ADMIN' });
+        const res = await request(asUser({ id: 'o1', role: 'ASSOCIATION_OFFICER' }))
+            .post('/register')
+            .send({ ...body, role: 'SYSTEM_ADMIN' });
         expect(res.status).toBe(403);
     });
     it('a church admin cannot create elevated accounts or use another church', async () => {
         const admin = { id: 'a1', role: 'CHURCH_ADMIN', churchId: 'c1' };
-        expect((await request(asUser(admin)).post('/register').send({ ...body, role: 'CHURCH_ADMIN' })).status).toBe(403);
-        expect((await request(asUser(admin)).post('/register').send({ ...body, churchId: 'c2' })).status).toBe(403);
+        expect(
+            (
+                await request(asUser(admin))
+                    .post('/register')
+                    .send({ ...body, role: 'CHURCH_ADMIN' })
+            ).status,
+        ).toBe(403);
+        expect(
+            (
+                await request(asUser(admin))
+                    .post('/register')
+                    .send({ ...body, churchId: 'c2' })
+            ).status,
+        ).toBe(403);
     });
     it('does not issue a session to the admin for the new account (B8)', async () => {
-        const res = await request(asUser({ id: 'a1', role: 'CHURCH_ADMIN', churchId: 'c1' })).post('/register').send(body);
+        const res = await request(asUser({ id: 'a1', role: 'CHURCH_ADMIN', churchId: 'c1' }))
+            .post('/register')
+            .send(body);
         expect(res.status).toBe(201);
         expect(res.body.token).toBeUndefined();
         expect(res.headers['set-cookie']).toBeUndefined();
@@ -64,13 +89,17 @@ describe('B4/B8: registration', () => {
 
 describe('B3: password change invalidates old sessions', () => {
     it('changing your password stamps passwordChangedAt and returns a fresh token', async () => {
-        const res = await request(asUser({ id: 'u1', role: 'RA' })).patch('/password').send({ currentPassword: 'oldpass1', newPassword: 'newpass22' });
+        const res = await request(asUser({ id: 'u1', role: 'RA' }))
+            .patch('/password')
+            .send({ currentPassword: 'oldpass1', newPassword: 'newpass22' });
         expect(res.status).toBe(200);
         expect(res.body.token).toBeTruthy();
         expect(db.tables.users[0].passwordChangedAt).toBeTruthy();
     });
     it('an admin reset also stamps passwordChangedAt', async () => {
-        const res = await request(asUser({ id: 'a1', role: 'CHURCH_ADMIN', churchId: 'c1' })).patch('/users/u2/reset').send({ newPassword: 'brandnew1' });
+        const res = await request(asUser({ id: 'a1', role: 'CHURCH_ADMIN', churchId: 'c1' }))
+            .patch('/users/u2/reset')
+            .send({ newPassword: 'brandnew1' });
         expect(res.status).toBe(200);
         expect(db.tables.users[1].passwordChangedAt).toBeTruthy();
     });

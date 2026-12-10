@@ -17,10 +17,19 @@ const seedAdmin = async () => {
     if (hqChurch) {
         hqChurchId = hqChurch.id;
     } else {
-        const { data: newHq, error } = await supabase.from('churches').insert({
-            name: 'Headquarters', code: 'HQ', phone: '0000000000'
-        }).select().single();
-        if (error) { console.error('Error creating HQ:', error); return; }
+        const { data: newHq, error } = await supabase
+            .from('churches')
+            .insert({
+                name: 'Headquarters',
+                code: 'HQ',
+                phone: '0000000000',
+            })
+            .select()
+            .single();
+        if (error) {
+            console.error('Error creating HQ:', error);
+            return;
+        }
         hqChurchId = newHq.id;
     }
 
@@ -28,7 +37,9 @@ const seedAdmin = async () => {
     const { data: assocChurch } = await supabase.from('churches').select('id').eq('code', 'ASSOC').single();
     if (!assocChurch) {
         await supabase.from('churches').insert({
-            name: 'Association Council', code: 'ASSOC', phone: '0000000000'
+            name: 'Association Council',
+            code: 'ASSOC',
+            phone: '0000000000',
         });
         console.log('Created Association Council (ASSOC) church entity.');
     }
@@ -49,7 +60,7 @@ const seedAdmin = async () => {
             lastName: 'Admin',
             role: 'SYSTEM_ADMIN',
             churchId: hqChurchId,
-            status: 'ACTIVE'
+            status: 'ACTIVE',
         })
         .select()
         .single();
@@ -59,7 +70,9 @@ const seedAdmin = async () => {
     } else {
         console.log('Admin created successfully!');
         console.log(`RA Number: ${newUser.raNumber}`);
-        console.log(`Password: ${plainPassword}${process.env.ADMIN_PASSWORD ? ' (from ADMIN_PASSWORD)' : '  <- generated; change it after first login'}`);
+        console.log(
+            `Password: ${plainPassword}${process.env.ADMIN_PASSWORD ? ' (from ADMIN_PASSWORD)' : '  <- generated; change it after first login'}`,
+        );
     }
 };
 

@@ -25,7 +25,9 @@ export const protect = catchAsync(async (req: Request, res: Response, next: Next
     // 3) Check if user still exists
     const { data: currentUser, error } = await supabase
         .from('users')
-        .select('id, raNumber, firstName, lastName, role, status, churchId, rankId, passwordChangedAt, churches(name, code), ranks(name, level)')
+        .select(
+            'id, raNumber, firstName, lastName, role, status, churchId, rankId, passwordChangedAt, churches(name, code), ranks(name, level)',
+        )
         .eq('id', decoded.id)
         .single();
 
@@ -39,10 +41,7 @@ export const protect = catchAsync(async (req: Request, res: Response, next: Next
 
     // 4) Check if user changed password after the token was issued
     if (currentUser.passwordChangedAt) {
-        const changedTimestamp = parseInt(
-            (new Date(currentUser.passwordChangedAt).getTime() / 1000).toString(),
-            10
-        );
+        const changedTimestamp = parseInt((new Date(currentUser.passwordChangedAt).getTime() / 1000).toString(), 10);
 
         // decoded.iat is in seconds
         if ((decoded.iat as number) < changedTimestamp) {

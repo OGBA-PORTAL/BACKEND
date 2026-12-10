@@ -26,8 +26,17 @@ const as = (user: Record<string, unknown>) => {
 };
 
 const attempt = (over: Record<string, unknown>) => ({
-    status: 'SUBMITTED', isWithheld: false, score: 72, examScore: 80, ltcScore: 5, hikingScore: 3, totalPoints: 10, answers: { q1: 1 }, questions: ['q1'],
-    submittedAt: '2026-12-01T10:00:00Z', ...over,
+    status: 'SUBMITTED',
+    isWithheld: false,
+    score: 72,
+    examScore: 80,
+    ltcScore: 5,
+    hikingScore: 3,
+    totalPoints: 10,
+    answers: { q1: 1 },
+    questions: ['q1'],
+    submittedAt: '2026-12-01T10:00:00Z',
+    ...over,
 });
 const released = { title: 'Exam A', passMark: 50, resultsReleased: true };
 const unreleased = { title: 'Exam B', passMark: 50, resultsReleased: false };
@@ -36,10 +45,42 @@ beforeEach(() => {
     db = createFakeSupabase({
         questions: [{ id: 'q1', text: 'Q', options: ['a', 'b'], correctOption: 1, points: 1 }],
         exam_attempts: [
-            attempt({ id: 'pass', userId: 'u1', examId: 'e1', passed: true, assessedAt: '2026-12-02T09:00:00Z', exams: released, users: { firstName: 'A', lastName: 'B', raNumber: 'R1', churchId: 'c1' } }),
-            attempt({ id: 'pending', userId: 'u1', examId: 'e1', passed: false, assessedAt: null, exams: released, users: { firstName: 'C', lastName: 'D', raNumber: 'R2', churchId: 'c1' } }),
-            attempt({ id: 'hidden', userId: 'u1', examId: 'e2', passed: true, assessedAt: '2026-12-02T09:00:00Z', exams: unreleased, users: { firstName: 'E', lastName: 'F', raNumber: 'R3', churchId: 'c1' } }),
-            attempt({ id: 'other-church', userId: 'u9', examId: 'e1', passed: true, assessedAt: '2026-12-02T09:00:00Z', exams: released, users: { firstName: 'G', lastName: 'H', raNumber: 'R4', churchId: 'c2' } }),
+            attempt({
+                id: 'pass',
+                userId: 'u1',
+                examId: 'e1',
+                passed: true,
+                assessedAt: '2026-12-02T09:00:00Z',
+                exams: released,
+                users: { firstName: 'A', lastName: 'B', raNumber: 'R1', churchId: 'c1' },
+            }),
+            attempt({
+                id: 'pending',
+                userId: 'u1',
+                examId: 'e1',
+                passed: false,
+                assessedAt: null,
+                exams: released,
+                users: { firstName: 'C', lastName: 'D', raNumber: 'R2', churchId: 'c1' },
+            }),
+            attempt({
+                id: 'hidden',
+                userId: 'u1',
+                examId: 'e2',
+                passed: true,
+                assessedAt: '2026-12-02T09:00:00Z',
+                exams: unreleased,
+                users: { firstName: 'E', lastName: 'F', raNumber: 'R3', churchId: 'c1' },
+            }),
+            attempt({
+                id: 'other-church',
+                userId: 'u9',
+                examId: 'e1',
+                passed: true,
+                assessedAt: '2026-12-02T09:00:00Z',
+                exams: released,
+                users: { firstName: 'G', lastName: 'H', raNumber: 'R4', churchId: 'c2' },
+            }),
         ],
         audit_logs: [],
     });
@@ -61,7 +102,11 @@ describe('getAllResults (D3)', () => {
         const res = await request(as({ id: 'a', role: 'SYSTEM_ADMIN' })).get('/all?churchId=c2');
         expect(res.body.data.results.map((r: { id: string }) => r.id)).toEqual(['other-church']);
         const all = await request(as({ id: 'a', role: 'SYSTEM_ADMIN' })).get('/all?examId=e1');
-        expect(all.body.data.results.map((r: { id: string }) => r.id).sort()).toEqual(['other-church', 'pass', 'pending']);
+        expect(all.body.data.results.map((r: { id: string }) => r.id).sort()).toEqual([
+            'other-church',
+            'pass',
+            'pending',
+        ]);
     });
     it('gives admins full data plus the outcome', async () => {
         const res = await request(as({ id: 'a', role: 'SYSTEM_ADMIN' })).get('/all?examId=e1');
@@ -77,10 +122,14 @@ describe('getDetailedResult', () => {
     });
     it('blocks pending-assessment results for the member and church admin', async () => {
         expect((await request(as({ id: 'u1', role: 'RA' })).get('/pending')).status).toBe(403);
-        expect((await request(as({ id: 'ca', role: 'CHURCH_ADMIN', churchId: 'c1' })).get('/pending')).status).toBe(403);
+        expect((await request(as({ id: 'ca', role: 'CHURCH_ADMIN', churchId: 'c1' })).get('/pending')).status).toBe(
+            403,
+        );
     });
     it('blocks church admins from other churches', async () => {
-        expect((await request(as({ id: 'ca', role: 'CHURCH_ADMIN', churchId: 'c1' })).get('/other-church')).status).toBe(403);
+        expect(
+            (await request(as({ id: 'ca', role: 'CHURCH_ADMIN', churchId: 'c1' })).get('/other-church')).status,
+        ).toBe(403);
     });
     it('lets the owner see a final released result', async () => {
         const res = await request(as({ id: 'u1', role: 'RA' })).get('/pass');

@@ -38,7 +38,9 @@ describe('API surface (no database needed)', () => {
     });
 
     it('registering requires authentication', async () => {
-        const res = await request(app).post('/api/auth/register').send({ firstName: 'A', lastName: 'B', password: 'secret1' });
+        const res = await request(app)
+            .post('/api/auth/register')
+            .send({ firstName: 'A', lastName: 'B', password: 'secret1' });
         expect(res.status).toBe(401);
     });
 });

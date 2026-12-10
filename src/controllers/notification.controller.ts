@@ -20,7 +20,7 @@ export const getUserNotifications = catchAsync(async (req: Request, res: Respons
     res.status(200).json({
         status: 'success',
         results: notifications?.length || 0,
-        data: { notifications }
+        data: { notifications },
     });
 });
 
@@ -44,7 +44,7 @@ export const markAsRead = catchAsync(async (req: Request, res: Response, next: N
 
     res.status(200).json({
         status: 'success',
-        data: { notification: data }
+        data: { notification: data },
     });
 });
 
@@ -65,7 +65,7 @@ export const markAllAsRead = catchAsync(async (req: Request, res: Response, next
     res.status(200).json({
         status: 'success',
         message: 'All notifications marked as read',
-        data: { updatedCount: data?.length || 0 }
+        data: { updatedCount: data?.length || 0 },
     });
 });
 
@@ -88,6 +88,6 @@ export const createNotification = catchAsync(async (req: Request, res: Response,
 
     res.status(201).json({
         status: 'success',
-        data: { notification: data }
+        data: { notification: data },
     });
 });

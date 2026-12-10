@@ -6,7 +6,7 @@ import { NotificationService } from '../services/notification.service.js';
 import { startSession } from '../services/token.service.js';
 import { canAssignRole } from '../domain/roles.js';
 
-const createSendToken = (user: any, statusCode: number, res: Response) => {
+const createSendToken = (user: { id: string; password?: unknown }, statusCode: number, res: Response) => {
     const token = startSession(res, user.id);
 
     // Remove password from output
@@ -33,7 +33,12 @@ export const signup = catchAsync(async (req: Request, res: Response, next: NextF
     // Callers may only create accounts below their own role (e.g. an officer cannot mint a System Admin)
     const requestedRole = req.body.role || 'RA';
     if (!canAssignRole(req.user, requestedRole)) {
-        return next(new AppError(`You do not have permission to create a ${String(requestedRole).replace(/_/g, ' ')} account`, 403));
+        return next(
+            new AppError(
+                `You do not have permission to create a ${String(requestedRole).replace(/_/g, ' ')} account`,
+                403,
+            ),
+        );
     }
     req.body.role = requestedRole;
 
@@ -44,7 +49,7 @@ export const signup = catchAsync(async (req: Request, res: Response, next: NextF
             newUser.churchId,
             'New Member Registration',
             `${newUser.firstName} ${newUser.lastName} has just registered as a member.`,
-            'SUCCESS'
+            'SUCCESS',
         );
     }
 
