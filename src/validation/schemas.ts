@@ -54,10 +54,11 @@ export const registerMembersBody = z.object({
 export const selfRegisterBody = z.object({ firstName: name, lastName: name, password });
 
 const isoDate = z.string().datetime({ offset: true }).nullish();
-export const programmeTypes = ['ANNUAL_DUES', 'LTC', 'CAMP', 'HIKING', 'CONVENTION', 'LOVE_FEAST', 'OTHER'] as const;
+export const programmeTypes = ['LTC', 'CAMP', 'HIKING', 'CONVENTION', 'LOVE_FEAST', 'OTHER'] as const;
 const programmeFields = z.object({
     title: z.string().trim().min(2).max(120),
     type: z.enum(programmeTypes),
+    kindLabel: z.string().trim().max(40).nullish(),
     description: z.string().trim().max(5000).nullish(),
     startsAt: isoDate,
     endsAt: isoDate,
