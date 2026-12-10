@@ -1,5 +1,6 @@
 import express from 'express';
 import * as ctrl from '../controllers/programme.controller.js';
+import * as teams from '../controllers/team.controller.js';
 import * as auth from '../middleware/authMiddleware.js';
 import { validate } from '../middleware/validate.js';
 import * as v from '../validation/schemas.js';
@@ -56,6 +57,22 @@ router.patch(
     ctrl.recordPayment,
 );
 router.post('/:id/checkin', executives, validate({ params: v.idParams, body: v.checkInBody }), ctrl.checkIn);
+
+router.post('/:id/teams', executives, validate({ params: v.idParams, body: v.createTeamBody }), teams.createTeam);
+router.get('/:id/teams', executives, validate({ params: v.idParams }), teams.listTeams);
+router.patch(
+    '/:id/teams/:teamId',
+    executives,
+    validate({ params: v.teamParams, body: v.updateTeamBody }),
+    teams.updateTeam,
+);
+router.delete('/:id/teams/:teamId', executives, validate({ params: v.teamParams }), teams.deleteTeam);
+router.patch(
+    '/:id/teams/:teamId/payment',
+    executives,
+    validate({ params: v.teamParams, body: v.recordPaymentBody }),
+    teams.recordTeamPayment,
+);
 
 router.get('/:id/guests', executives, validate({ params: v.idParams }), ctrl.listGuests);
 router.post('/:id/guests', association, validate({ params: v.idParams, body: v.guestsBody }), ctrl.addGuests);

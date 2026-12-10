@@ -8,65 +8,19 @@ import {
     registrationBlock,
     tallyByChurch,
 } from '../domain/programmes.js';
-import { FormField, validateResponses } from '../domain/programmeForm.js';
+import { validateResponses } from '../domain/programmeForm.js';
+import {
+    assertChurchScope,
+    canSee,
+    getProgramme,
+    loadMembers,
+    MemberRow,
+    RegistrationRow,
+} from '../services/programmeAccess.js';
 import { isAssociationLevel } from '../domain/roles.js';
 import { AppError } from '../utils/AppError.js';
 import { catchAsync } from '../utils/catchAsync.js';
 import { logAudit } from '../utils/auditLogger.js';
-
-interface ProgrammeRow {
-    id: string;
-    title: string;
-    status: 'DRAFT' | 'PUBLISHED' | 'CLOSED' | 'CANCELLED';
-    capacity: number | null;
-    fee: number | null;
-    registrationDeadline: string | null;
-    formFields: FormField[];
-    [key: string]: unknown;
-}
-interface RegistrationRow {
-    id: string;
-    programmeId: string;
-    userId: string;
-    paymentStatus: 'NOT_REQUIRED' | 'PENDING' | 'PAID';
-    amountPaid: number;
-    checkedInAt: string | null;
-    [key: string]: unknown;
-}
-interface MemberRow {
-    id: string;
-    firstName: string;
-    lastName: string;
-    raNumber: string;
-    churchId: string | null;
-    status?: string;
-}
-
-const getProgramme = async (id: string): Promise<ProgrammeRow> => {
-    const { data } = await supabase.from('programmes').select('*').eq('id', id).single();
-    if (!data) throw new AppError('Programme not found', 404);
-    return data as ProgrammeRow;
-};
-
-/** Visible to members only once published (and after, for history). */
-const canSee = (req: Request, p: ProgrammeRow) => isAssociationLevel(req.user.role) || p.status !== 'DRAFT';
-
-const loadMembers = async (ids: string[]): Promise<MemberRow[]> => {
-    if (ids.length === 0) return [];
-    const { data } = await supabase
-        .from('users')
-        .select('id, firstName, lastName, raNumber, churchId, status')
-        .in('id', ids);
-    return (data ?? []) as MemberRow[];
-};
-
-/** A church admin may only act on members of their own church; association-level may act on anyone. */
-const assertChurchScope = (req: Request, members: MemberRow[]) => {
-    if (isAssociationLevel(req.user.role)) return;
-    if (members.some((m) => m.churchId !== req.user.churchId)) {
-        throw new AppError('You can only manage members of your own church.', 403);
-    }
-};
 
 // ---------- programmes ----------
 
@@ -177,6 +131,9 @@ export const registerForProgramme = catchAsync(async (req: Request, res: Respons
     const p = await getProgramme(String(req.params.id));
     if (!canSee(req, p)) throw new AppError('Programme not found', 404);
 
+    if (p.entryMode === 'TEAM') {
+        throw new AppError('This event takes team entries. Your church admin enters your team.', 400);
+    }
     // Normalise the three request shapes to one list of { userId, responses }
     const entries: { userId: string; responses: Record<string, unknown> }[] = req.body.entries
         ? req.body.entries
@@ -278,6 +235,7 @@ export const unregister = catchAsync(async (req: Request, res: Response) => {
         .eq('userId', userId)
         .single();
     if (!reg) throw new AppError('Registration not found', 404);
+    if (reg.teamId) throw new AppError('This member is on a team. Edit the team instead.', 409);
     if (reg.checkedInAt || Number(reg.amountPaid) > 0) {
         throw new AppError('This registration has a payment or attendance recorded and cannot be cancelled.', 409);
     }
@@ -350,6 +308,7 @@ export const programmeReport = catchAsync(async (req: Request, res: Response) =>
 export const recordPayment = catchAsync(async (req: Request, res: Response) => {
     const p = await getProgramme(String(req.params.id));
     if (!isPaid(p)) throw new AppError('This programme is free.', 400);
+    if (p.entryMode === 'TEAM') throw new AppError('Payment is recorded for the whole team, not per member.', 400);
     const userId = String(req.params.userId);
     assertChurchScope(req, await loadMembers([userId]));
     const { data: reg } = await supabase

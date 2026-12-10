@@ -94,19 +94,39 @@ const programmeFields = z.object({
     capacity: z.number().int().positive().max(100000).nullish(),
     fee: z.number().min(0).max(100_000_000).nullish(),
     isJoint: z.boolean(),
+    entryMode: z.enum(['INDIVIDUAL', 'TEAM']),
+    teamMin: z.number().int().min(1).max(200).nullish(),
+    teamMax: z.number().int().min(1).max(200).nullish(),
     formFields,
     status: z.enum(['DRAFT', 'PUBLISHED', 'CLOSED', 'CANCELLED']),
 });
+const teamSizesOk = (d: { teamMin?: number | null; teamMax?: number | null }) =>
+    !d.teamMin || !d.teamMax || d.teamMax >= d.teamMin;
 const datesInOrder = (d: { startsAt?: string | null; endsAt?: string | null }) =>
     !d.startsAt || !d.endsAt || new Date(d.endsAt) >= new Date(d.startsAt);
 export const createProgrammeBody = programmeFields
-    .partial({ type: true, isJoint: true, status: true, formFields: true })
-    .refine(datesInOrder, { message: 'The end must not be before the start', path: ['endsAt'] });
+    .partial({ type: true, isJoint: true, status: true, formFields: true, entryMode: true })
+    .refine(datesInOrder, { message: 'The end must not be before the start', path: ['endsAt'] })
+    .refine(teamSizesOk, { message: 'The largest team cannot be smaller than the smallest', path: ['teamMax'] });
 export const updateProgrammeBody = programmeFields
     .partial()
     .refine(datesInOrder, { message: 'The end must not be before the start', path: ['endsAt'] });
-export const programmeMemberParams = z.object({ id, userId: id });
+export const teamParams = z.object({ id, teamId: id });
 const responsesShape = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]));
+const teamName = z.string().trim().min(2).max(60);
+export const createTeamBody = z.object({
+    name: teamName,
+    memberIds: z.array(id).min(1).max(200),
+    captainId: id.nullish(),
+    responses: responsesShape.optional(),
+});
+export const updateTeamBody = z.object({
+    name: teamName.optional(),
+    memberIds: z.array(id).min(1).max(200).optional(),
+    captainId: id.nullish(),
+    responses: responsesShape.optional(),
+});
+export const programmeMemberParams = z.object({ id, userId: id });
 /** Self: `responses`. Several members with the same answers: `userIds` + `responses`. Different answers each: `entries`. */
 export const registerProgrammeBody = z.object({
     userIds: z.array(id).min(1).max(300).optional(),
