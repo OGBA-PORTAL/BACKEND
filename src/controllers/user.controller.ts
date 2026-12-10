@@ -1,4 +1,5 @@
 import { registerMembers } from '../services/member.service.js';
+import { memberStats } from '../services/memberStats.service.js';
 import { buildSearchFilter } from '../utils/search.js';
 import { logger } from '../lib/logger.js';
 import { startSession } from '../services/token.service.js';
@@ -146,6 +147,17 @@ export const getAllUsers = catchAsync(async (req: Request, res: Response, next: 
         ...(paginate && { meta: { total: count ?? users.length, page: pageNum, pageSize: size } }),
         data: { users },
     });
+});
+
+// GET /users/stats — member counts for the caller's scope (church admin: own church; officer: everyone but system admins)
+export const getUserStats = catchAsync(async (req: Request, res: Response) => {
+    if (req.user.role === 'CHURCH_ADMIN' && !req.user.churchId)
+        throw new AppError('You do not belong to a church.', 403);
+    const stats = await memberStats({
+        churchId: req.user.role === 'CHURCH_ADMIN' ? (req.user.churchId ?? undefined) : undefined,
+        excludeRole: req.user.role === 'ASSOCIATION_OFFICER' ? 'SYSTEM_ADMIN' : undefined,
+    });
+    res.json({ status: 'success', data: stats });
 });
 
 // PATCH /users/bulk-status — Admin: bulk update users status

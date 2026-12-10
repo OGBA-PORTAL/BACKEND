@@ -150,7 +150,7 @@ export const programmeRegistrationsQuery = z.object({ churchId: z.string().trim(
 
 export const listUsersQuery = z.object({
     page: z.coerce.number().int().min(1).optional(),
-    pageSize: z.coerce.number().int().min(1).max(200).optional(),
+    pageSize: z.coerce.number().int().min(1).max(500).optional(),
     search: z.string().trim().max(60).optional(),
     churchId: z.string().trim().min(1).optional(),
     role: z.enum(['RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN']).optional(),

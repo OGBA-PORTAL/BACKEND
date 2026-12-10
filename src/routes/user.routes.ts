@@ -28,6 +28,11 @@ router.get(
     validate({ query: v.listUsersQuery }),
     userController.getAllUsers,
 );
+router.get(
+    '/stats',
+    authMiddleware.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER', 'CHURCH_ADMIN'),
+    userController.getUserStats,
+);
 router.patch(
     '/bulk-status',
     authMiddleware.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER', 'CHURCH_ADMIN'),
