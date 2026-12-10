@@ -258,3 +258,13 @@ export const duesPaymentBody = z.object({
     amount: z.number().positive().max(100_000_000),
     note: z.string().trim().max(200).nullish(),
 });
+
+// ---------- exam fees ----------
+export const examFeesQuery = z.object({
+    page: z.coerce.number().int().min(1).optional(),
+    pageSize: z.coerce.number().int().min(1).max(200).optional(),
+    search: z.string().trim().max(60).optional(),
+    churchId: z.string().trim().min(1).optional(),
+});
+export const examFeeUsersBody = z.object({ userIds: z.array(id).min(1, 'Choose at least one member').max(300) });
+export const examFeeRateBody = z.object({ amount: z.number().min(0).max(10_000_000) });

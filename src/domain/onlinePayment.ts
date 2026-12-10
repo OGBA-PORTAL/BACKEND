@@ -1,6 +1,6 @@
 /** Rules for online payments. Pure. */
 
-export type OnlinePurpose = 'DUES' | 'REGISTRATION' | 'TEAM';
+export type OnlinePurpose = 'DUES' | 'REGISTRATION' | 'TEAM' | 'EXAM_FEES';
 export type OnlineStatus = 'PENDING' | 'PAID' | 'EXPIRED' | 'REVIEW';
 
 const toCents = (v: number | string): number => Math.round(Number(v) * 100);

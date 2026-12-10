@@ -1,6 +1,8 @@
 import bcrypt from 'bcrypt';
 import { supabase } from '../config/supabase.js';
+import { nextExamLevel, rateFor } from '../domain/examFees.js';
 import { generateTempPassword } from '../domain/passwords.js';
+import { loadRates } from './examFee.service.js';
 import { generateRaNumber } from '../utils/raGenerator.js';
 import { AppError } from '../utils/AppError.js';
 
@@ -23,6 +25,10 @@ export interface RowResult {
     status: RowStatus;
     error?: string;
     raNumber?: string;
+    /** The new member's id, so the church admin can go straight on to pay their exam fee. */
+    userId?: string;
+    /** What their next exam will cost (naira), from the exam fee rates. Null: no exam to pay for. */
+    examFee?: number | null;
     /** Shown ONCE, in the response that creates the account. Only the hash is stored. */
     tempPassword?: string;
     /** True when the church admin chose the password (the member is not forced to change it). */
@@ -59,6 +65,12 @@ export async function registerMembers(opts: {
     const rankList = (ranks ?? []) as { id: string; name: string; level: number }[];
     const rankById = new Map(rankList.map((r) => [r.id, r]));
     const rankByName = new Map(rankList.map((r) => [r.name.trim().toLowerCase(), r]));
+    const rates = await loadRates();
+    const topLevel = Math.max(0, ...rankList.map((r) => r.level));
+    const feeFor = (level: number | undefined) => {
+        const next = nextExamLevel(level ?? null, topLevel);
+        return (next ? rateFor(next, rates)?.amount : null) ?? null;
+    };
 
     const { data: existing } = await supabase.from('users').select('firstName, lastName').eq('churchId', churchId);
     const taken = new Set((existing ?? []).map((u) => nameKey(u.firstName, u.lastName)));
@@ -71,7 +83,13 @@ export async function registerMembers(opts: {
         const last = m.lastName.trim();
         const rawRank = (m.rank ?? '').trim();
         const rank = rawRank ? (rankById.get(rawRank) ?? rankByName.get(rawRank.toLowerCase())) : undefined;
-        const base = { row: i + 1, firstName: first, lastName: last, rankName: rank?.name ?? null };
+        const base = {
+            row: i + 1,
+            firstName: first,
+            lastName: last,
+            rankName: rank?.name ?? null,
+            examFee: feeFor(rank?.level),
+        };
 
         if (rawRank && !rank) {
             rows.push({ ...base, status: 'invalid', error: `Unknown rank "${rawRank}"` });
@@ -118,22 +136,26 @@ export async function registerMembers(opts: {
             );
         }
 
-        const { error } = await supabase.from('users').insert(
-            prepared.map((p) => ({
-                ...p.record,
-                raNumber: p.raNumber,
-                firstName: rows[p.index].firstName,
-                lastName: rows[p.index].lastName,
-                churchId,
-                role: 'RA',
-                status: 'ACTIVE',
-                status_updated_by: registeredBy,
-            })),
-        );
+        const { data: saved, error } = await supabase
+            .from('users')
+            .insert(
+                prepared.map((p) => ({
+                    ...p.record,
+                    raNumber: p.raNumber,
+                    firstName: rows[p.index].firstName,
+                    lastName: rows[p.index].lastName,
+                    churchId,
+                    role: 'RA',
+                    status: 'ACTIVE',
+                    status_updated_by: registeredBy,
+                })),
+            )
+            .select('id, raNumber');
         if (error) throw new AppError('Could not save the members. Nothing was registered; please try again.', 500);
 
         for (const p of prepared) {
             Object.assign(rows[p.index], {
+                userId: (saved ?? []).find((u) => u.raNumber === p.raNumber)?.id,
                 status: 'created',
                 raNumber: p.raNumber,
                 tempPassword: p.tempPassword,

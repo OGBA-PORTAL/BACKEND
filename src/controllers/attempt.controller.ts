@@ -1,6 +1,7 @@
 import { toOptionViews } from '../utils/options.js';
 import { gradeAndSubmit } from '../services/attemptGrading.service.js';
 import { checkExamEligibility } from '../domain/eligibility.js';
+import { assertCanStart, consumeFee } from '../services/examFee.service.js';
 import { isPastDeadline, secondsRemaining } from '../domain/attemptTiming.js';
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
@@ -131,6 +132,9 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
         });
     }
 
+    // New sitting only: unpaid annual dues of the member's church, or an unpaid exam fee, stop it here (resuming is never blocked)
+    const feeId = await assertCanStart(req.user, { title: exam.title, rankLevel: examRankLevel });
+
     // --- RANDOMIZATION MAGIC ---
 
     // 1. Fetch ALL Questions for this exam
@@ -167,6 +171,7 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
         .single();
 
     if (attemptError) return next(new AppError(attemptError.message, 500));
+    if (feeId) await consumeFee(feeId, attempt.id); // this sitting uses up the paid fee
 
     // 6. Prepare Response (Shuffle Options)
     // We send data to frontend: { attemptId, questions: [...] }
