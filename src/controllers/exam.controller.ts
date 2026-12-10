@@ -9,7 +9,7 @@ export const createExam = catchAsync(async (req: Request, res: Response, next: N
     const { title, rankId, duration, passMark, questionCount, description, examDate } = req.body;
 
     // Check if an exam already exists for this rank
-    const { data: existingExam, error: checkError } = await supabase
+    const { data: existingExam } = await supabase
         .from('exams')
         .select('id, title')
         .eq('rankId', rankId)
@@ -191,7 +191,7 @@ export const handleSecurityBreach = catchAsync(async (req: Request, res: Respons
     const userId = req.user!.id; // Authenticated user
 
     // 1. Fail the active exam attempt
-    const { data: activeAttempt, error: attemptError } = await supabase
+    const { error: attemptError } = await supabase
         .from('exam_attempts')
         .update({ status: 'SUBMITTED', score: 0 })
         .eq('examId', id)

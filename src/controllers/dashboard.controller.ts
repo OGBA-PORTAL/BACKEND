@@ -1,9 +1,8 @@
-import { Request, Response, NextFunction } from 'express';
+import { Request, Response } from 'express';
 import { supabase } from '../config/supabase.js';
 import { catchAsync } from '../utils/catchAsync.js';
-import { AppError } from '../utils/AppError.js';
 
-export const getDashboardStats = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
+export const getDashboardStats = catchAsync(async (req: Request, res: Response) => {
     // Parallel fetching for performance
     const [
         { count: raCount },

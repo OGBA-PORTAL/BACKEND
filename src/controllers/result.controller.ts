@@ -7,7 +7,7 @@ import { NotificationService } from '../services/notification.service.js';
 
 // 1. Get All Results (Admin View - Filterable)
 export const getAllResults = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-    const { examId, churchId, rankId } = req.query;
+    const { examId, churchId } = req.query;
 
     let query = supabase
         .from('exam_attempts')

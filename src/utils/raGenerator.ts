@@ -21,7 +21,7 @@ export const generateRaNumber = async (churchId: string): Promise<string> => {
     // Pattern to search: RA/OGBA/CCC/YYYY/%
     const prefix = `RA/${associationCode}/${churchCode}/${year}/`;
 
-    const { data: lastUser, error: lastUserError } = await supabase
+    const { data: lastUser } = await supabase
         .from('users')
         .select('raNumber')
         .ilike('raNumber', `${prefix}%`)

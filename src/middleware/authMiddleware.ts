@@ -1,5 +1,4 @@
 import { Request, Response, NextFunction } from 'express';
-import { promisify } from 'util';
 import jwt from 'jsonwebtoken';
 import { AppError } from '../utils/AppError.js';
 import { catchAsync } from '../utils/catchAsync.js';
@@ -20,14 +19,13 @@ export const protect = catchAsync(async (req: Request, res: Response, next: Next
     }
 
     // 2) Verification token
-    // @ts-ignore
-    const decoded = await promisify(jwt.verify)(token, env.JWT_SECRET);
+    const decoded = jwt.verify(token, env.JWT_SECRET) as jwt.JwtPayload;
 
     // 3) Check if user still exists
     const { data: currentUser, error } = await supabase
         .from('users')
         .select('*, churches(name, code), ranks(name, level)')
-        .eq('id', (decoded as any).id)
+        .eq('id', decoded.id)
         .single();
 
     if (error || !currentUser) {
@@ -46,7 +44,7 @@ export const protect = catchAsync(async (req: Request, res: Response, next: Next
         );
 
         // decoded.iat is in seconds
-        if ((decoded as any).iat < changedTimestamp) {
+        if ((decoded.iat as number) < changedTimestamp) {
             return next(new AppError('User recently changed password! Please log in again.', 401));
         }
     }

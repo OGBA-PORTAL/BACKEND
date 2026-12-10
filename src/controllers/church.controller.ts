@@ -1,9 +1,9 @@
-import { Request, Response, NextFunction } from 'express';
+import { Request, Response } from 'express';
 import { supabase } from '../config/supabase.js';
 import { catchAsync } from '../utils/catchAsync.js';
 import { AppError } from '../utils/AppError.js';
 
-export const listChurches = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
+export const listChurches = catchAsync(async (req: Request, res: Response) => {
     const { data: churches, error } = await supabase
         .from('churches')
         .select('*')
@@ -22,7 +22,7 @@ export const listChurches = catchAsync(async (req: Request, res: Response, next:
     });
 });
 
-export const createChurch = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
+export const createChurch = catchAsync(async (req: Request, res: Response) => {
     const { name, code, phone } = req.body;
 
     // Ideally, restrict this to ASSOCIATION_OFFICER or ADMIN

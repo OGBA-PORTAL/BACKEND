@@ -60,7 +60,7 @@ export const signup = catchAsync(async (req: Request, res: Response, next: NextF
     createSendToken(newUser, 201, res);
 });
 
-export const login = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
+export const login = catchAsync(async (req: Request, res: Response) => {
     const { raNumber, password } = req.body;
     const user = await authService.login(raNumber, password);
     createSendToken(user, 200, res);

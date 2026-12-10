@@ -250,7 +250,6 @@ export const submitAttempt = catchAsync(async (req: Request, res: Response, next
 
     // Calculate Score
     let rawScore = 0;
-    let totalPoints = 0;
 
     // Fetch the actual questions that were assigned to this attempt
     // (We stored IDs in attempt.questions)
@@ -269,7 +268,6 @@ export const submitAttempt = catchAsync(async (req: Request, res: Response, next
     for (const [qId, selectedOption] of Object.entries(answers)) {
         const question = questionMap.get(qId);
         if (question) {
-            totalPoints += question.points;
             if (question.correctOption === selectedOption) {
                 rawScore += question.points;
             }
@@ -280,11 +278,9 @@ export const submitAttempt = catchAsync(async (req: Request, res: Response, next
     const maxScore = questions.reduce((sum, q) => sum + q.points, 0);
     const percentageScore = maxScore > 0 ? Math.round((rawScore / maxScore) * 100) : 0;
     // Calculate Passing Status (based on weighted score)
-    const initialWeightedScore = Math.round(percentageScore * 0.8);
-    const passed = initialWeightedScore >= (attempt.exams?.passMark || 50);
 
     // Update Attempt
-    const { data: updatedAttempt, error: updateError } = await supabase
+    const { error: updateError } = await supabase
         .from('exam_attempts')
         .update({
             examScore: percentageScore, // Store original raw percentage

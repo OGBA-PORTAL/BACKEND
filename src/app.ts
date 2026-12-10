@@ -49,7 +49,7 @@ app.all(/(.*)/, (req, res, next) => {
 });
 
 // Global Error Handler
-app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
     err.statusCode = err.statusCode || 500;
     err.status = err.status || 'error';
 
