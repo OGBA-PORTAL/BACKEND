@@ -1,6 +1,6 @@
 import { toOptionViews } from '../utils/options.js';
+import { gradeAndSubmit } from '../services/attemptGrading.service.js';
 import { checkExamEligibility } from '../domain/eligibility.js';
-import { gradeAnswers, provisionalScore } from '../domain/grading.js';
 import { isPastDeadline, secondsRemaining } from '../domain/attemptTiming.js';
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
@@ -224,39 +224,13 @@ export const submitAttempt = catchAsync(async (req: Request, res: Response, next
         );
     if (attempt.status === 'SUBMITTED') return next(new AppError('Attempt already submitted', 400));
 
-    // Fetch the actual questions that were assigned to this attempt
-    // (We stored IDs in attempt.questions)
-    // Actually, we can just fetch all questions for the exam to be safe/faster in one query
-    const { data: questions } = await supabase
-        .from('questions')
-        .select('id, correctOption, points')
-        .in('id', attempt.questions || []); // Only fetch the ones in the attempt
-
-    if (!questions) return next(new AppError('Questions not found', 500));
-
     // After the deadline (+ grace) only answers autosaved in time count, so working past the clock gains nothing.
     const late = isPastDeadline(attempt.startedAt, attempt.exams?.duration);
-    const answers = late ? attempt.answers || {} : submittedAnswers;
-
-    const { maxScore, percentage: percentageScore } = gradeAnswers(questions, answers);
-
-    // Update Attempt
-    const { error: updateError } = await supabase
-        .from('exam_attempts')
-        .update({
-            examScore: percentageScore, // Store original raw percentage
-            score: provisionalScore(percentageScore), // Exam portion only; LTC/Hiking are added at assessment
-            totalPoints: maxScore,
-            status: 'SUBMITTED',
-            submittedAt: new Date().toISOString(),
-            answers, // Store user answers
-        })
-        .eq('id', attemptId)
-        .eq('status', 'STARTED') // guards against a double submit racing past the check above
-        .select()
-        .single();
-
-    if (updateError) return next(new AppError(updateError.message, 500));
+    await gradeAndSubmit({
+        attemptId,
+        questionIds: attempt.questions || [],
+        answers: late ? attempt.answers || {} : submittedAnswers,
+    });
 
     res.status(200).json({
         status: 'success',

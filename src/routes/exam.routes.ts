@@ -3,6 +3,7 @@ import * as v from '../validation/schemas.js';
 import express from 'express';
 import * as examController from '../controllers/exam.controller.js';
 import * as questionController from '../controllers/question.controller.js';
+import * as proctorController from '../controllers/proctor.controller.js';
 import * as attemptController from '../controllers/attempt.controller.js';
 import { protect, restrictTo } from '../middleware/authMiddleware.js';
 
@@ -37,6 +38,19 @@ router.post(
     restrictTo('RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN'),
     validate({ body: v.submitAttemptBody }),
     attemptController.submitAttempt,
+);
+// Monitoring: the browser reports events; reviewers read the timeline
+router.post(
+    '/attempts/:attemptId/proctor',
+    restrictTo('RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN'),
+    validate({ params: v.attemptIdParams, body: v.proctorEventBody }),
+    proctorController.recordEvent,
+);
+router.get(
+    '/attempts/:attemptId/proctor',
+    restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER', 'CHURCH_ADMIN'),
+    validate({ params: v.attemptIdParams }),
+    proctorController.reviewAttempt,
 );
 router.post('/start', validate({ body: v.startAttemptBody }), attemptController.startAttempt); // Legacy
 
@@ -74,9 +88,6 @@ router
 
 // Get specific exam status (allow RA so students can poll it)
 router.route('/:id/status').get(examController.getExamStatus);
-
-// Post security violation breach from frontend
-router.route('/:id/breach').post(examController.handleSecurityBreach);
 
 // --- Question Management ---
 router

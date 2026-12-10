@@ -138,6 +138,27 @@ export const batchQuestionsBody = z.object({ questions: z.array(question).min(1)
 const answers = z.record(z.string(), z.number().int().min(0).max(3));
 export const saveProgressBody = z.object({ attemptId: id, answers });
 export const submitAttemptBody = z.object({ attemptId: id, answers: answers.default({}) });
+export const proctorEventBody = z.object({
+    type: z.enum([
+        'FACE_MISSING',
+        'MULTIPLE_FACES',
+        'LOOKING_AWAY',
+        'TAB_SWITCH',
+        'FULLSCREEN_EXIT',
+        'CAMERA_OK',
+        'CAMERA_DENIED',
+        'CAMERA_UNAVAILABLE',
+    ]),
+    detail: z.string().trim().max(200).nullish(),
+    /** Small JPEG (≈320px) as base64, no data: prefix. */
+    snapshot: z
+        .string()
+        .max(90_000)
+        .regex(/^[A-Za-z0-9+/=]+$/)
+        .optional(),
+    answers: answers.optional(),
+});
+export const attemptIdParams = z.object({ attemptId: id });
 export const startAttemptBody = z.object({ examId: id });
 
 // ---------- results ----------
