@@ -80,7 +80,7 @@ export const createTeam = catchAsync(async (req: Request, res: Response) => {
 
     const memberIds: string[] = req.body.memberIds;
     const problem = teamProblem({
-        name: req.body.name,
+        name: 'contingent',
         memberIds,
         captainId: req.body.captainId,
         min: p.teamMin,
@@ -91,9 +91,10 @@ export const createTeam = catchAsync(async (req: Request, res: Response) => {
     if (!checked.ok) throw new AppError(Object.values(checked.errors)[0], 400);
     const { churchId } = await checkMembers(req, memberIds);
 
-    const { data: existing } = await supabase.from('programme_teams').select('id, name').eq('programmeId', p.id);
-    if ((existing ?? []).some((t) => t.name.trim().toLowerCase() === req.body.name.trim().toLowerCase())) {
-        throw new AppError('A team with this name already exists.', 409);
+    const { data: church } = await supabase.from('churches').select('name').eq('id', churchId).single();
+    const { data: existing } = await supabase.from('programme_teams').select('id, churchId').eq('programmeId', p.id);
+    if ((existing ?? []).some((t) => t.churchId === churchId)) {
+        throw new AppError('This church has already entered its team. Edit that team instead.', 409);
     }
     const block = registrationBlock(p, (existing ?? []).length, new Date(), 1);
     if (block) throw new AppError(BLOCK_MESSAGES[block], block === 'FULL' ? 409 : 400);
@@ -105,7 +106,7 @@ export const createTeam = catchAsync(async (req: Request, res: Response) => {
         .insert({
             programmeId: p.id,
             churchId,
-            name: req.body.name.trim(),
+            name: church?.name ?? 'Team',
             captainId: req.body.captainId ?? null,
             responses: checked.clean,
             registeredBy: req.user.id,
@@ -187,7 +188,7 @@ export const updateTeam = catchAsync(async (req: Request, res: Response) => {
 
     const currentIds = (current ?? []).map((r) => r.userId);
     const memberIds: string[] = req.body.memberIds ?? currentIds;
-    const name: string = (req.body.name ?? team.name).trim();
+    const name: string = team.name;
     const captainId = req.body.captainId !== undefined ? req.body.captainId : team.captainId;
     const problem = teamProblem({ name, memberIds, captainId, min: p.teamMin, max: p.teamMax });
     if (problem) throw new AppError(problem, 400);
@@ -197,12 +198,6 @@ export const updateTeam = catchAsync(async (req: Request, res: Response) => {
         const checked = validateResponses(p.formFields ?? [], req.body.responses);
         if (!checked.ok) throw new AppError(Object.values(checked.errors)[0], 400);
         patch.responses = checked.clean;
-    }
-    if (name.toLowerCase() !== team.name.trim().toLowerCase()) {
-        const { data: others } = await supabase.from('programme_teams').select('id, name').eq('programmeId', p.id);
-        if ((others ?? []).some((t) => t.id !== team.id && t.name.trim().toLowerCase() === name.toLowerCase())) {
-            throw new AppError('A team with this name already exists.', 409);
-        }
     }
     const added = memberIds.filter((id) => !currentIds.includes(id));
     const removed = currentIds.filter((id) => !memberIds.includes(id));

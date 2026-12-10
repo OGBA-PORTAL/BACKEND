@@ -113,15 +113,12 @@ export const updateProgrammeBody = programmeFields
     .refine(datesInOrder, { message: 'The end must not be before the start', path: ['endsAt'] });
 export const teamParams = z.object({ id, teamId: id });
 const responsesShape = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]));
-const teamName = z.string().trim().min(2).max(60);
 export const createTeamBody = z.object({
-    name: teamName,
     memberIds: z.array(id).min(1).max(200),
     captainId: id.nullish(),
     responses: responsesShape.optional(),
 });
 export const updateTeamBody = z.object({
-    name: teamName.optional(),
     memberIds: z.array(id).min(1).max(200).optional(),
     captainId: id.nullish(),
     responses: responsesShape.optional(),

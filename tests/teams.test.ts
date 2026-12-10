@@ -155,20 +155,14 @@ describe('team entries', () => {
         ).toBe(400);
         expect((await request(o).post('/p1/teams').send(body())).status).toBe(201);
     });
-    it('rejects duplicate team names and members already entered', async () => {
+    it('one team per church, named after the church', async () => {
         const a = as(admin1);
         await request(a).post('/p1/teams').send(body());
-        expect(
-            (
-                await request(a)
-                    .post('/p1/teams')
-                    .send(body({ name: ' lions ', memberIds: ['u4', 'u1'] }))
-            ).status,
-        ).toBe(409);
-        const clash = await request(a)
+        expect(db.tables.programme_teams[0].name).toBe('Alpha');
+        const again = await request(a)
             .post('/p1/teams')
-            .send(body({ name: 'Eagles', memberIds: ['u1', 'u4'], captainId: 'u4' }));
-        expect(clash.status).toBe(409);
+            .send(body({ memberIds: ['u4', 'u1'], captainId: 'u4' }));
+        expect(again.status).toBe(409);
         expect(db.tables.programme_teams).toHaveLength(1);
     });
     it('capacity counts teams', async () => {
@@ -176,7 +170,7 @@ describe('team entries', () => {
         await request(as(admin1)).post('/p1/teams').send(body());
         const res = await request(as(admin2))
             .post('/p1/teams')
-            .send(body({ name: 'Wolves', memberIds: ['u3', 'u5'], captainId: 'u3' }));
+            .send(body({ memberIds: ['u3', 'u5'], captainId: 'u3' }));
         expect(res.status).toBe(409);
     });
     it("church admins only see and change their own church's teams", async () => {
