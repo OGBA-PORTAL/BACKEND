@@ -1,6 +1,7 @@
 import { validate } from '../middleware/validate.js';
 import * as v from '../validation/schemas.js';
 import express from 'express';
+import * as accountController from '../controllers/account.controller.js';
 import * as userController from '../controllers/user.controller.js';
 import * as authMiddleware from '../middleware/authMiddleware.js';
 
@@ -10,9 +11,9 @@ const router = express.Router();
 router.use(authMiddleware.protect);
 
 // --- Current user ---
-router.get('/me', userController.getMe);
-router.patch('/me', validate({ body: v.updateMeBody }), userController.updateMe);
-router.patch('/me/password', validate({ body: v.changePasswordBody }), userController.changeMyPassword);
+router.get('/me', accountController.getMe);
+router.patch('/me', validate({ body: v.updateMeBody }), accountController.updateMe);
+router.patch('/me/password', validate({ body: v.changePasswordBody }), accountController.changeMyPassword);
 
 // --- Admin: list & manage users ---
 // --- Admin: list & manage users ---

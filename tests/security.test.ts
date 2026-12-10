@@ -12,7 +12,8 @@ vi.mock('../src/config/supabase.js', () => ({
 }));
 
 const { signup } = await import('../src/controllers/auth.controller.js');
-const { changeMyPassword, forceResetPassword } = await import('../src/controllers/user.controller.js');
+const { changeMyPassword } = await import('../src/controllers/account.controller.js');
+const { forceResetPassword } = await import('../src/controllers/user.controller.js');
 const { protect } = await import('../src/middleware/authMiddleware.js');
 const { errorHandler } = await import('../src/middleware/errorHandler.js');
 
