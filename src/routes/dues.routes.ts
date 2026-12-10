@@ -12,6 +12,7 @@ const executives = auth.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER', 'CHURC
 
 router.get('/', executives, ctrl.listDues);
 router.post('/', association, validate({ body: v.createDuesYearBody }), ctrl.createDuesYear);
+router.put('/:id/amounts', association, validate({ params: v.idParams, body: v.setDuesAmountsBody }), ctrl.setAmounts);
 router.get('/:id', executives, validate({ params: v.idParams }), ctrl.getDuesYear);
 router.patch(
     '/rows/:rowId',

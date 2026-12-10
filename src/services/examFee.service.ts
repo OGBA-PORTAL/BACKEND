@@ -295,7 +295,7 @@ export async function accessContext(user: AuthUser) {
     const year = new Date().getFullYear();
     let duesProblem: string | null = null;
     if (user.churchId) {
-        const { data: y } = await supabase.from('dues_years').select('id, amount').eq('year', year).maybeSingle();
+        const { data: y } = await supabase.from('dues_years').select('id').eq('year', year).maybeSingle();
         if (y) {
             const { data: row } = await supabase
                 .from('church_dues')
@@ -303,7 +303,7 @@ export async function accessContext(user: AuthUser) {
                 .eq('duesYearId', y.id)
                 .eq('churchId', user.churchId)
                 .maybeSingle();
-            if (duesBlockExam({ amount: Number(y.amount) }, row ?? null)) {
+            if (duesBlockExam(true, row ?? null)) {
                 duesProblem = `Your church's ${year} annual dues are not paid yet. Ask your church admin to pay them.`;
             }
         }
