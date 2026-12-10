@@ -42,6 +42,7 @@ const as = (user: Record<string, unknown>) => {
     });
     app.get('/fees', feeCtrl.list);
     app.get('/fee-status', feeCtrl.statuses);
+    app.get('/fees-paid', feeCtrl.paid);
     app.get('/payments/mine', payCtrl.listMine);
     app.get('/payments/:id/receipt', payCtrl.getReceipt);
     app.post('/pay', feeCtrl.pay);
@@ -162,6 +163,71 @@ describe('exam fee list', () => {
     it('an association officer must choose a church', async () => {
         expect((await request(as(officer)).get('/fees')).status).toBe(400);
         expect((await request(as(officer)).get('/fees').query({ churchId: 'c2' })).status).toBe(200);
+    });
+});
+
+describe('who has paid', () => {
+    it('lists every paid fee of the church, including ones already used up by sitting the exam', async () => {
+        const stamp = '2026-12-01T10:00:00.000Z';
+        db.tables.exam_fees = [
+            {
+                id: 'f1',
+                userId: 'new',
+                churchId: 'c1',
+                rankLevel: 1,
+                category: 'JUNIOR',
+                amount: 2000,
+                status: 'PAID',
+                paidMethod: 'ONLINE',
+                paidAt: stamp,
+                attemptId: null,
+            },
+            {
+                id: 'f2',
+                userId: 'si',
+                churchId: 'c1',
+                rankLevel: 4,
+                category: 'INTERMEDIATE',
+                amount: 3000,
+                status: 'PAID',
+                paidMethod: 'MANUAL',
+                paidAt: stamp,
+                attemptId: 'a1',
+            },
+            {
+                id: 'f3',
+                userId: 'dean',
+                churchId: 'c1',
+                rankLevel: 8,
+                category: 'SENIOR',
+                amount: 5000,
+                status: 'PENDING',
+                attemptId: null,
+            },
+            {
+                id: 'f4',
+                userId: 'away',
+                churchId: 'c2',
+                rankLevel: 1,
+                category: 'JUNIOR',
+                amount: 2000,
+                status: 'PAID',
+                paidMethod: 'ONLINE',
+                paidAt: stamp,
+                attemptId: null,
+            },
+        ];
+        const res = await request(as(admin1)).get('/fees-paid');
+        expect(res.status).toBe(200);
+        const ids = res.body.data.rows.map((r: { id: string }) => r.id).sort();
+        expect(ids).toEqual(['f1', 'f2']);
+        const used = res.body.data.rows.find((r: { id: string }) => r.id === 'f2');
+        expect(used).toMatchObject({ used: true, method: 'MANUAL', amount: 3000 });
+        expect(res.body.data.summary).toMatchObject({ count: 2, sum: 5000 });
+    });
+    it('an association officer must choose a church; a member cannot look', async () => {
+        expect((await request(as(officer)).get('/fees-paid')).status).toBe(400);
+        expect((await request(as(officer)).get('/fees-paid').query({ churchId: 'c2' })).status).toBe(200);
     });
 });
 

@@ -253,6 +253,75 @@ export async function listFees(
     };
 }
 
+/**
+ * Everyone who has paid an exam fee for a church, newest first, whatever their state now: a member whose fee was used
+ * up by sitting the exam, or who has since moved on or been suspended, still shows here as having paid.
+ */
+export async function listPaidFees(
+    user: AuthUser,
+    q: { page?: number; pageSize?: number; search?: string; churchId?: string },
+) {
+    const churchId = scopeChurch(user, q.churchId);
+    const page = q.page ?? 1;
+    const size = q.pageSize ?? 25;
+
+    let onlyUsers: string[] | null = null;
+    const search = buildSearchFilter(q.search, ['firstName', 'lastName', 'raNumber']);
+    if (search) {
+        const { data } = await supabase.from('users').select('id').eq('churchId', churchId).or(search).limit(500);
+        onlyUsers = (data ?? []).map((u: { id: string }) => u.id);
+        if (onlyUsers.length === 0) return { rows: [], total: 0, page, pageSize: size, summary: { count: 0, sum: 0 } };
+    }
+
+    let query = supabase
+        .from('exam_fees')
+        .select('*', { count: 'exact' })
+        .eq('churchId', churchId)
+        .eq('status', 'PAID')
+        .order('paidAt', { ascending: false })
+        .range((page - 1) * size, page * size - 1);
+    if (onlyUsers) query = query.in('userId', onlyUsers);
+    const { data, count, error } = await query;
+    if (error) throw new AppError(error.message, 500);
+    const fees = (data ?? []) as FeeRow[];
+    const members = await loadMembers([...new Set(fees.map((f) => f.userId))]);
+    const byId = new Map(members.map((m) => [m.id, m]));
+
+    const rows = fees.map((f) => {
+        const m = byId.get(f.userId);
+        return {
+            id: f.id,
+            userId: f.userId,
+            firstName: m?.firstName ?? 'Former',
+            lastName: m?.lastName ?? 'member',
+            raNumber: m?.raNumber ?? '',
+            rankLevel: f.rankLevel,
+            category: f.category,
+            amount: Number(f.amount),
+            method: (f.paidMethod as string | undefined) ?? 'ONLINE',
+            paidAt: (f.paidAt as string | undefined) ?? null,
+            paymentId: (f.paymentId as string | null | undefined) ?? null,
+            used: f.attemptId !== null && f.attemptId !== undefined,
+        };
+    });
+
+    let sum = 0;
+    let total = 0;
+    for (let from = 0; ; from += PAGE) {
+        const { data: all } = await supabase
+            .from('exam_fees')
+            .select('amount')
+            .eq('churchId', churchId)
+            .eq('status', 'PAID')
+            .range(from, from + PAGE - 1);
+        const batch = (all ?? []) as { amount: number }[];
+        for (const f of batch) sum += Number(f.amount);
+        total += batch.length;
+        if (batch.length < PAGE) break;
+    }
+    return { rows, total: count ?? rows.length, page, pageSize: size, summary: { count: total, sum } };
+}
+
 /** One checkout for the unpaid exam fees of the chosen members. The total is worked out here, never sent by the browser. */
 export async function startExamFeePayment(req: Request, userIds: string[]) {
     const ids = [...new Set(userIds)];

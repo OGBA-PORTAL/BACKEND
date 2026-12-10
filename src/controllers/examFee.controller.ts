@@ -5,6 +5,7 @@ import { isAssociationLevel } from '../domain/roles.js';
 import {
     feeStatuses,
     listFees,
+    listPaidFees,
     loadRates,
     recordExamFees,
     startExamFeePayment,
@@ -17,6 +18,18 @@ import { catchAsync } from '../utils/catchAsync.js';
 export const list = catchAsync(async (req: Request, res: Response) => {
     const q = req.query as { page?: string; pageSize?: string; search?: string; churchId?: string };
     const data = await listFees(req.user, {
+        page: q.page ? Number(q.page) : undefined,
+        pageSize: q.pageSize ? Number(q.pageSize) : undefined,
+        search: q.search,
+        churchId: q.churchId,
+    });
+    res.json({ status: 'success', data });
+});
+
+/** GET /exam-fees/paid — everyone who has paid an exam fee for one church. */
+export const paid = catchAsync(async (req: Request, res: Response) => {
+    const q = req.query as { page?: string; pageSize?: string; search?: string; churchId?: string };
+    const data = await listPaidFees(req.user, {
         page: q.page ? Number(q.page) : undefined,
         pageSize: q.pageSize ? Number(q.pageSize) : undefined,
         search: q.search,
