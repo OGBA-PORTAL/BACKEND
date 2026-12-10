@@ -113,10 +113,13 @@ export const getAllUsers = catchAsync(async (req: Request, res: Response, next: 
 // PATCH /users/bulk-status — Admin: bulk update users status
 // Accepts { status, churchId? } criteria — backend queries users directly to avoid large URL payloads
 export const bulkUpdateStatus = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-    const { status, churchId } = req.body;
+    const { status, userIds } = req.body;
+    let { churchId } = req.body;
 
-    if (!['ACTIVE', 'SUSPENDED'].includes(status)) {
-        return next(new AppError('Invalid status value', 400));
+    // Church admins are always confined to their own church (A1)
+    if (req.user.role === 'CHURCH_ADMIN') {
+        if (!req.user.churchId) return next(new AppError('You do not belong to a church.', 403));
+        churchId = req.user.churchId;
     }
 
     // Determine which roles this admin can target
@@ -138,10 +141,12 @@ export const bulkUpdateStatus = catchAsync(async (req: Request, res: Response, n
     // If a churchId is provided, scope to that church only
     if (churchId) {
         query = query.eq('churchId', churchId);
-    } else if (req.user.role === 'ASSOCIATION_OFFICER') {
+    } else if (req.user.role === 'ASSOCIATION_OFFICER' && !userIds) {
         // Association officers cannot do global updates without a churchId
         return next(new AppError('Association officers must specify a church for bulk updates.', 403));
     }
+    // Restrict to the chosen members (role/church scoping above still applies)
+    if (userIds) query = query.in('id', userIds);
 
     const { data: targetUsers, error: fetchErr } = await query;
 

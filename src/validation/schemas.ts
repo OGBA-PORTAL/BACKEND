@@ -31,7 +31,8 @@ export const registerBody = z.object({
 export const updateMeBody = z.object({ firstName: name.optional(), lastName: name.optional() });
 export const changePasswordBody = z.object({ currentPassword: z.string().min(1), newPassword: password });
 export const statusBody = z.object({ status: z.enum(['ACTIVE', 'SUSPENDED']) });
-export const bulkStatusBody = statusBody.extend({ churchId: optionalId });
+/** Church admins send `userIds` (their members); officers send a `churchId` (or `userIds`). */
+export const bulkStatusBody = statusBody.extend({ churchId: optionalId, userIds: z.array(id).min(1).max(1000).optional() });
 export const roleBody = z.object({ role: z.enum(['RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN']) });
 export const adminEditBody = z.object({ firstName: name.optional(), lastName: name.optional(), rankId: optionalId });
 export const forcePasswordBody = z.object({ newPassword: password });
