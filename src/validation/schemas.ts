@@ -142,6 +142,7 @@ export const registerProgrammeBody = z.object({
         .optional(),
 });
 export const updateResponsesBody = z.object({ responses: responsesShape });
+export const resolveReviewBody = z.object({ note: z.string().trim().min(3, 'Say what was done').max(300) });
 export const receiptParams = z.object({ id });
 export const paymentStatusQuery = z.object({ checkoutId: z.string().trim().min(3).max(100) });
 export const recordPaymentBody = z.object({
