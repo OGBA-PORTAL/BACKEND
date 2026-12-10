@@ -1,5 +1,6 @@
 import { checkExamEligibility } from '../domain/eligibility.js';
 import { gradeAnswers, provisionalScore } from '../domain/grading.js';
+import { isPastDeadline, secondsRemaining } from '../domain/attemptTiming.js';
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
 import { catchAsync } from '../utils/catchAsync.js';
@@ -126,12 +127,7 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
             };
         });
 
-        // Calculate remaining seconds robustly on the server
-        const nowMs = new Date().getTime();
-        const startMs = new Date(existingAttempt.startedAt).getTime();
-        const diffSecs = Math.floor((nowMs - startMs) / 1000);
-        const durationSecs = (exam.duration || 60) * 60;
-        const timeLeftSeconds = Math.max(0, durationSecs - diffSecs);
+        const timeLeftSeconds = secondsRemaining(existingAttempt.startedAt, exam.duration);
 
         return res.status(200).json({
             status: 'success',
@@ -238,13 +234,14 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
 
 // 2. Submit Attempt (Grading Logic)
 export const submitAttempt = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-    const { attemptId, answers } = req.body; // answers: { "questionId": optionId (int) }
+    const { attemptId, answers: submittedAnswers } = req.body; // answers: { "questionId": optionId (int) }
 
-    // Fetch attempt
+    // Fetch attempt (scoped to the caller: someone else's attempt is indistinguishable from a missing one)
     const { data: attempt, error: fetchError } = await supabase
         .from('exam_attempts')
-        .select('*, exams(status, passMark)')
+        .select('*, exams(status, passMark, duration)')
         .eq('id', attemptId)
+        .eq('userId', req.user.id)
         .single();
 
     if (fetchError || !attempt) return next(new AppError('Attempt not found', 404));
@@ -261,7 +258,11 @@ export const submitAttempt = catchAsync(async (req: Request, res: Response, next
 
     if (!questions) return next(new AppError('Questions not found', 500));
 
-    const { maxScore, percentage: percentageScore } = gradeAnswers(questions, answers || {});
+    // After the deadline (+ grace) only answers autosaved in time count, so working past the clock gains nothing.
+    const late = isPastDeadline(attempt.startedAt, attempt.exams?.duration);
+    const answers = late ? attempt.answers || {} : submittedAnswers;
+
+    const { maxScore, percentage: percentageScore } = gradeAnswers(questions, answers);
 
     // Update Attempt
     const { error: updateError } = await supabase
@@ -275,6 +276,7 @@ export const submitAttempt = catchAsync(async (req: Request, res: Response, next
             answers // Store user answers
         })
         .eq('id', attemptId)
+        .eq('status', 'STARTED') // guards against a double submit racing past the check above
         .select()
         .single();
 
@@ -300,11 +302,25 @@ export const startAttemptByExamId = catchAsync(async (req: Request, res: Respons
 export const saveProgress = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     const { attemptId, answers } = req.body;
 
+    const { data: attempt } = await supabase
+        .from('exam_attempts')
+        .select('id, startedAt, status, exams(duration)')
+        .eq('id', attemptId)
+        .eq('userId', req.user.id)
+        .single();
+
+    if (!attempt) return next(new AppError('Attempt not found', 404));
+    if (attempt.status !== 'STARTED') return next(new AppError('This attempt is no longer in progress', 409));
+    const exam = Array.isArray(attempt.exams) ? attempt.exams[0] : attempt.exams;
+    if (isPastDeadline(attempt.startedAt, exam?.duration)) {
+        return next(new AppError('Time is up for this exam; answers can no longer be saved', 403));
+    }
+
     const { error } = await supabase
         .from('exam_attempts')
         .update({ answers })
         .eq('id', attemptId)
-        .eq('status', 'STARTED'); // Only update if started
+        .eq('status', 'STARTED');
 
     if (error) return next(new AppError('Failed to save progress', 500));
 
