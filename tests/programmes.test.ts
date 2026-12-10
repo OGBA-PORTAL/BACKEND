@@ -87,9 +87,7 @@ describe('programme CRUD & visibility', () => {
         expect((await request(as(officer)).post('/').send({ title: 'x' })).status).toBe(400);
         const bad = { title: 'Camp', startsAt: '2027-02-02T00:00:00Z', endsAt: '2027-02-01T00:00:00Z' };
         expect((await request(as(officer)).post('/').send(bad)).status).toBe(400);
-        const ok = await request(as(officer))
-            .post('/')
-            .send({ title: 'Love Feast', type: 'RA_WEEK', isJoint: true });
+        const ok = await request(as(officer)).post('/').send({ title: 'Love Feast', type: 'RA_WEEK', isJoint: true });
         expect(ok.status).toBe(201);
     });
     it('cannot delete a programme that has registrations', async () => {
