@@ -17,7 +17,7 @@ DO $$ BEGIN CREATE TYPE public."QuestionType" AS ENUM ('MCQ', 'THEORY'); EXCEPTI
 -- ---------- churches & ranks ----------
 CREATE TABLE IF NOT EXISTS public.churches (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    code        text NOT NULL UNIQUE,                       -- [assumed unique] appears in every RA number
+    code        text NOT NULL UNIQUE,                       -- [confirmed unique 2026-12-10] appears in every RA number
     name        text NOT NULL,
     phone       text,
     address     text NOT NULL DEFAULT 'Ogbomoso',
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS public.churches (
 CREATE TABLE IF NOT EXISTS public.ranks (
     id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     name        text NOT NULL,
-    level       integer NOT NULL UNIQUE,                    -- [assumed unique] 1 = lowest rank
+    level       integer NOT NULL UNIQUE,                    -- [confirmed unique 2026-12-10] 1 = lowest rank
     "createdAt" timestamptz NOT NULL DEFAULT now(),
     "updatedAt" timestamptz NOT NULL DEFAULT now()
 );
@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS public.ranks (
 -- ---------- users ----------
 CREATE TABLE IF NOT EXISTS public.users (
     id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-    "raNumber"          text NOT NULL UNIQUE,               -- [assumed unique] RA/OGBA/<church>/<year>/<seq>
+    "raNumber"          text NOT NULL UNIQUE,               -- [confirmed unique 2026-12-10] RA/OGBA/<church>/<year>/<seq>
     password            text NOT NULL,                      -- bcrypt hash
     "firstName"         text NOT NULL,
     "lastName"          text NOT NULL,
@@ -99,7 +99,7 @@ CREATE TABLE IF NOT EXISTS public.exam_attempts (
     "isWithheld"  boolean DEFAULT false,
     "createdAt"   timestamptz NOT NULL DEFAULT now(),
     "updatedAt"   timestamptz NOT NULL DEFAULT now(),
-    UNIQUE ("userId", "examId")                             -- [assumed] one attempt per member per exam
+    UNIQUE ("userId", "examId")                             -- [NOT on live DB as of 2026-12-10 — added by 0006] one attempt per member per exam
 );
 CREATE INDEX IF NOT EXISTS exam_attempts_exam_idx ON public.exam_attempts ("examId");
 
