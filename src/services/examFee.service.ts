@@ -1,0 +1,359 @@
+import { Request } from 'express';
+import { env } from '../config/env.js';
+import { supabase } from '../config/supabase.js';
+import { duesBlockExam } from '../domain/dues.js';
+import { DEFAULT_RATES, FeeRate, nextExamLevel, rateFor } from '../domain/examFees.js';
+import { isAssociationLevel } from '../domain/roles.js';
+import { AppError } from '../utils/AppError.js';
+import { logAudit } from '../utils/auditLogger.js';
+import { buildSearchFilter } from '../utils/search.js';
+import { beginCheckout } from './onlinePayment.service.js';
+import type { AuthUser } from '../types/auth.js';
+
+const PAGE = 1000; // Supabase returns at most 1000 rows per request
+const money = (n: number) => `₦${Number(n).toLocaleString('en-NG')}`;
+
+interface MemberRow {
+    id: string;
+    firstName: string;
+    lastName: string;
+    raNumber: string;
+    churchId: string | null;
+    role: string;
+    status: string;
+    ranks: { name: string; level: number } | { name: string; level: number }[] | null;
+}
+interface FeeRow {
+    id: string;
+    userId: string;
+    churchId: string | null;
+    rankLevel: number;
+    category: string;
+    amount: number;
+    status: 'PENDING' | 'PAID';
+    attemptId: string | null;
+    [key: string]: unknown;
+}
+
+const rankOf = (m: MemberRow) => (Array.isArray(m.ranks) ? (m.ranks[0] ?? null) : m.ranks);
+
+export async function loadRates(): Promise<(FeeRate & { id?: string })[]> {
+    const { data } = await supabase.from('exam_fee_rates').select('*').order('minLevel', { ascending: true });
+    const rows = (data ?? []) as (FeeRate & { id: string })[];
+    return rows.length > 0 ? rows.map((r) => ({ ...r, amount: Number(r.amount) })) : DEFAULT_RATES;
+}
+
+async function topRankLevel(): Promise<number> {
+    const { data } = await supabase.from('ranks').select('level').order('level', { ascending: false }).limit(1);
+    return (data ?? [])[0]?.level ?? 0;
+}
+
+/** Which church's members the caller is looking at. A church admin: their own. Association: the one chosen. */
+function scopeChurch(user: AuthUser, churchId?: string): string {
+    if (isAssociationLevel(user.role)) {
+        if (!churchId) throw new AppError('Choose a church first.', 400);
+        return churchId;
+    }
+    if (user.role !== 'CHURCH_ADMIN' || !user.churchId) throw new AppError('Only a church admin can see this.', 403);
+    return user.churchId;
+}
+
+async function loadMembers(ids: string[]): Promise<MemberRow[]> {
+    const out: MemberRow[] = [];
+    for (let i = 0; i < ids.length; i += 100) {
+        const { data } = await supabase
+            .from('users')
+            .select('id, firstName, lastName, raNumber, churchId, role, status, ranks(name, level)')
+            .in('id', ids.slice(i, i + 100));
+        out.push(...((data ?? []) as MemberRow[]));
+    }
+    return out;
+}
+
+/** Everyone in the list must be an active member the caller may pay for. */
+function assertPayable(user: AuthUser, members: MemberRow[], ids: string[]) {
+    if (members.length !== new Set(ids).size) throw new AppError('Some members were not found.', 404);
+    for (const m of members) {
+        if (user.role === 'RA' || user.role === 'CHURCH_ADMIN') {
+            const own = m.id === user.id;
+            const mine = user.role === 'CHURCH_ADMIN' && m.churchId === user.churchId;
+            if (!own && !mine) throw new AppError('You can only pay for members of your own church.', 403);
+        }
+        if (m.role !== 'RA' && m.role !== 'CHURCH_ADMIN') throw new AppError('Exam fees are for members only.', 400);
+        if (m.status !== 'ACTIVE') {
+            throw new AppError(`${m.firstName} ${m.lastName} is not an active member.`, 400);
+        }
+    }
+}
+
+async function openFees(userIds: string[]): Promise<FeeRow[]> {
+    const out: FeeRow[] = [];
+    for (let i = 0; i < userIds.length; i += 100) {
+        const { data } = await supabase
+            .from('exam_fees')
+            .select('*')
+            .in('userId', userIds.slice(i, i + 100))
+            .is('attemptId', null);
+        out.push(...((data ?? []) as FeeRow[]));
+    }
+    return out;
+}
+
+/**
+ * Makes sure each member has an open voucher for their next exam at today's price. A paid voucher is never touched;
+ * an unpaid one follows the current rate. Members past the last rank, or with no rate, are skipped.
+ */
+export async function ensureFees(members: MemberRow[]): Promise<FeeRow[]> {
+    const [rates, top, open] = await Promise.all([loadRates(), topRankLevel(), openFees(members.map((m) => m.id))]);
+    const have = new Map(open.map((f) => [f.userId, f]));
+    const result: FeeRow[] = [];
+    for (const m of members) {
+        const level = nextExamLevel(rankOf(m)?.level ?? null, top);
+        const rate = level ? rateFor(level, rates) : null;
+        if (!level || !rate) continue;
+        const existing = have.get(m.id);
+        if (existing && existing.rankLevel === level) {
+            if (existing.status === 'PENDING' && Number(existing.amount) !== rate.amount) {
+                await supabase
+                    .from('exam_fees')
+                    .update({ amount: rate.amount, category: rate.category })
+                    .eq('id', existing.id);
+                result.push({ ...existing, amount: rate.amount, category: rate.category });
+            } else result.push(existing);
+            continue;
+        }
+        if (existing && existing.status === 'PENDING') {
+            // they were promoted since: the open voucher was for an older rank
+            await supabase.from('exam_fees').delete().eq('id', existing.id).eq('status', 'PENDING');
+        }
+        const { data: created } = await supabase
+            .from('exam_fees')
+            .insert({
+                userId: m.id,
+                churchId: m.churchId,
+                rankLevel: level,
+                category: rate.category,
+                amount: rate.amount,
+                status: 'PENDING',
+                createdAt: new Date().toISOString(),
+            })
+            .select()
+            .single();
+        if (created) result.push(created as FeeRow);
+    }
+    return result;
+}
+
+/** One church's members with what each owes for their next exam, a page at a time. */
+export async function listFees(
+    user: AuthUser,
+    q: { page?: number; pageSize?: number; search?: string; churchId?: string },
+) {
+    const churchId = scopeChurch(user, q.churchId);
+    const page = q.page ?? 1;
+    const size = q.pageSize ?? 25;
+    const [rates, top] = await Promise.all([loadRates(), topRankLevel()]);
+
+    let query = supabase
+        .from('users')
+        .select('id, firstName, lastName, raNumber, churchId, role, status, ranks(name, level)', { count: 'exact' })
+        .eq('churchId', churchId)
+        .in('role', ['RA', 'CHURCH_ADMIN'])
+        .eq('status', 'ACTIVE')
+        .order('lastName', { ascending: true })
+        .range((page - 1) * size, page * size - 1);
+    const search = buildSearchFilter(q.search, ['firstName', 'lastName', 'raNumber']);
+    if (search) query = query.or(search);
+    const { data, count, error } = await query;
+    if (error) throw new AppError(error.message, 500);
+    const members = (data ?? []) as MemberRow[];
+    const fees = await openFees(members.map((m) => m.id));
+
+    const describe = (m: MemberRow, f: FeeRow | undefined) => {
+        const level = nextExamLevel(rankOf(m)?.level ?? null, top);
+        const rate = level ? rateFor(level, rates) : null;
+        const paid = !!f && f.rankLevel === level && f.status === 'PAID';
+        return {
+            id: m.id,
+            firstName: m.firstName,
+            lastName: m.lastName,
+            raNumber: m.raNumber,
+            rank: rankOf(m)?.name ?? null,
+            nextLevel: level,
+            category: rate?.category ?? null,
+            amount: rate?.amount ?? 0,
+            status: !level ? 'NO_EXAM' : !rate ? 'FREE' : paid ? 'PAID' : 'UNPAID',
+        } as const;
+    };
+    const rows = members.map((m) =>
+        describe(
+            m,
+            fees.find((f) => f.userId === m.id),
+        ),
+    );
+
+    // church-wide totals (all members, not just this page)
+    let unpaid = 0;
+    let owed = 0;
+    let paidCount = 0;
+    for (let from = 0; ; from += PAGE) {
+        const { data: all } = await supabase
+            .from('users')
+            .select('id, firstName, lastName, raNumber, churchId, role, status, ranks(name, level)')
+            .eq('churchId', churchId)
+            .in('role', ['RA', 'CHURCH_ADMIN'])
+            .eq('status', 'ACTIVE')
+            .range(from, from + PAGE - 1);
+        const batch = (all ?? []) as MemberRow[];
+        const batchFees = await openFees(batch.map((m) => m.id));
+        for (const m of batch) {
+            const d = describe(
+                m,
+                batchFees.find((f) => f.userId === m.id),
+            );
+            if (d.status === 'UNPAID') {
+                unpaid += 1;
+                owed += d.amount;
+            } else if (d.status === 'PAID') paidCount += 1;
+        }
+        if (batch.length < PAGE) break;
+    }
+    return {
+        rows,
+        total: count ?? rows.length,
+        page,
+        pageSize: size,
+        summary: { unpaid, paid: paidCount, owed },
+    };
+}
+
+/** One checkout for the unpaid exam fees of the chosen members. The total is worked out here, never sent by the browser. */
+export async function startExamFeePayment(req: Request, userIds: string[]) {
+    const ids = [...new Set(userIds)];
+    const members = await loadMembers(ids);
+    assertPayable(req.user, members, ids);
+    const fees = await ensureFees(members);
+    const pending = fees.filter((f) => f.status === 'PENDING');
+    if (pending.length === 0) throw new AppError('The exam fees for these members are already paid.', 400);
+    const total = pending.reduce((sum, f) => sum + Number(f.amount), 0);
+    const churchId = isAssociationLevel(req.user.role) ? (members[0]?.churchId ?? null) : req.user.churchId;
+    return beginCheckout(req, {
+        purpose: 'EXAM_FEES',
+        targetId: crypto.randomUUID(),
+        amount: total,
+        churchId,
+        programmeId: null,
+        label: `Exam fees for ${pending.length} member${pending.length === 1 ? '' : 's'}`,
+        items: pending.map((f) => f.id),
+    });
+}
+
+/** Association only: cash or transfer received outside the app. */
+export async function recordExamFees(req: Request, userIds: string[]) {
+    const ids = [...new Set(userIds)];
+    const members = await loadMembers(ids);
+    assertPayable(req.user, members, ids);
+    const fees = await ensureFees(members);
+    const pending = fees.filter((f) => f.status === 'PENDING');
+    if (pending.length === 0) throw new AppError('The exam fees for these members are already paid.', 400);
+    const { error } = await supabase
+        .from('exam_fees')
+        .update({ status: 'PAID', paidMethod: 'MANUAL', recordedBy: req.user.id, paidAt: new Date().toISOString() })
+        .in(
+            'id',
+            pending.map((f) => f.id),
+        )
+        .eq('status', 'PENDING');
+    if (error) throw new AppError('Could not record the payment.', 500);
+    const total = pending.reduce((sum, f) => sum + Number(f.amount), 0);
+    await logAudit({
+        userId: req.user.id,
+        action: 'EXAM_FEE_RECORD',
+        resource: 'exam_fees',
+        resourceId: pending[0].id,
+        details: { members: pending.length, total },
+        req,
+    });
+    return { recorded: pending.length, total };
+}
+
+// ---------- the gate on starting an exam ----------
+
+export interface Access {
+    ok: boolean;
+    reason?: string;
+    /** The paid voucher this sitting will use up. */
+    feeId?: string;
+    /** What would unlock it, for the page to offer a Pay button. */
+    needs?: 'DUES' | 'EXAM_FEE';
+    amount?: number;
+}
+
+/** What blocks this member from starting exams right now, loaded once so a list of exams doesn't repeat the lookups. */
+export async function accessContext(user: AuthUser) {
+    if (!env.ENFORCE_EXAM_PAYMENTS || isAssociationLevel(user.role)) return { enforced: false as const };
+    const year = new Date().getFullYear();
+    let duesProblem: string | null = null;
+    if (user.churchId) {
+        const { data: y } = await supabase.from('dues_years').select('id, amount').eq('year', year).maybeSingle();
+        if (y) {
+            const { data: row } = await supabase
+                .from('church_dues')
+                .select('amountDue, amountPaid')
+                .eq('duesYearId', y.id)
+                .eq('churchId', user.churchId)
+                .maybeSingle();
+            if (duesBlockExam({ amount: Number(y.amount) }, row ?? null)) {
+                duesProblem = `Your church's ${year} annual dues are not paid yet. Ask your church admin to pay them.`;
+            }
+        }
+    }
+    const [rates, vouchers] = await Promise.all([loadRates(), openFees([user.id])]);
+    return { enforced: true as const, duesProblem, rates, vouchers };
+}
+
+export type AccessContext = Awaited<ReturnType<typeof accessContext>>;
+
+/** Can this member start this exam, as far as payments go? (Rank eligibility is checked separately.) */
+export function accessFor(ctx: AccessContext, exam: { title?: string; rankLevel?: number | null }): Access {
+    if (!ctx.enforced) return { ok: true };
+    if (ctx.duesProblem) return { ok: false, reason: ctx.duesProblem, needs: 'DUES' };
+    if (!exam.rankLevel) return { ok: true };
+    const rate = rateFor(exam.rankLevel, ctx.rates);
+    if (!rate || rate.amount <= 0) return { ok: true };
+    const voucher = ctx.vouchers.find((v) => v.rankLevel === exam.rankLevel && v.status === 'PAID');
+    if (voucher) return { ok: true, feeId: voucher.id };
+    return {
+        ok: false,
+        needs: 'EXAM_FEE',
+        amount: rate.amount,
+        reason: `The exam fee of ${money(rate.amount)} is not paid yet. Your church admin can pay it for you.`,
+    };
+}
+
+/** Throws a 402 when payments stop the exam; otherwise returns the voucher to use up (if any). */
+export async function assertCanStart(user: AuthUser, exam: { title?: string; rankLevel?: number | null }) {
+    const access = accessFor(await accessContext(user), exam);
+    if (!access.ok) throw new AppError(access.reason ?? 'Payment is required before this exam.', 402);
+    return access.feeId ?? null;
+}
+
+/** Uses up the voucher for the attempt just created. Only the first call wins. */
+export async function consumeFee(feeId: string, attemptId: string) {
+    await supabase.from('exam_fees').update({ attemptId }).eq('id', feeId).is('attemptId', null);
+}
+
+// ---------- rates ----------
+export async function updateRate(req: Request, id: string, amount: number) {
+    const { data, error } = await supabase.from('exam_fee_rates').update({ amount }).eq('id', id).select().single();
+    if (error || !data) throw new AppError('Fee not found', 404);
+    await logAudit({
+        userId: req.user.id,
+        action: 'EXAM_FEE_RATE_UPDATE',
+        resource: 'exam_fee_rates',
+        resourceId: id,
+        details: { category: data.category, amount },
+        req,
+    });
+    return data;
+}

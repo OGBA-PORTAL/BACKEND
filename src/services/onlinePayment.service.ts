@@ -9,6 +9,7 @@ import { logger } from '../lib/logger.js';
 import { AppError } from '../utils/AppError.js';
 import { logAudit } from '../utils/auditLogger.js';
 import { BachsEvent, createCheckout, getCheckout, onlinePaymentsEnabled } from './bachs.service.js';
+import { applyExamFees } from './examFeeLedger.js';
 import { getProgramme, loadMembers } from './programmeAccess.js';
 
 interface Payment {
@@ -22,6 +23,7 @@ interface Payment {
     currency: string;
     status: 'PENDING' | 'PAID' | 'EXPIRED' | 'REVIEW';
     checkoutId: string | null;
+    items?: string[] | null;
     [key: string]: unknown;
 }
 
@@ -87,23 +89,32 @@ async function resolveTarget(req: Request, purpose: OnlinePurpose, targetId: str
     };
 }
 
-/** Starts a Bachs checkout for what is still owed and returns where to send the payer. */
-export async function startPayment(req: Request, purpose: OnlinePurpose, targetId: string) {
+export interface CheckoutRequest {
+    purpose: OnlinePurpose;
+    targetId: string;
+    amount: number;
+    churchId: string | null;
+    programmeId: string | null;
+    label: string;
+    /** For a payment that covers several things (one id each), e.g. exam fees for a group of members. */
+    items?: string[];
+}
+
+/** Records the payment, starts a Bachs checkout for it and returns where to send the payer. */
+export async function beginCheckout(req: Request, c: CheckoutRequest) {
     if (!onlinePaymentsEnabled())
         throw new AppError('Online payment is not set up yet. Please pay the association directly.', 503);
-    const t = await resolveTarget(req, purpose, targetId);
-    if (t.amount <= 0) throw new AppError('Nothing is owed here. It is already paid.', 400);
-
     const id = crypto.randomUUID();
     const { error: insertError } = await supabase.from('online_payments').insert({
         id,
-        purpose,
-        targetId,
-        programmeId: t.programmeId,
-        churchId: t.churchId,
+        purpose: c.purpose,
+        targetId: c.targetId,
+        programmeId: c.programmeId,
+        churchId: c.churchId,
         payerId: req.user.id,
-        amount: t.amount,
+        amount: c.amount,
         currency: env.BACHS_CURRENCY,
+        items: c.items ?? null,
         idempotencyKey: `ogba-checkout-${id}`, // saved before the call, so a retry reuses it
         status: 'PENDING',
         createdAt: new Date().toISOString(),
@@ -112,10 +123,10 @@ export async function startPayment(req: Request, purpose: OnlinePurpose, targetI
 
     const checkout = await createCheckout({
         reference: id,
-        amount: toDecimalString(t.amount),
+        amount: toDecimalString(c.amount),
         currency: env.BACHS_CURRENCY,
         idempotencyKey: `ogba-checkout-${id}`,
-        metadata: { purpose, targetId, label: t.label },
+        metadata: { purpose: c.purpose, targetId: c.targetId, label: c.label },
     });
     await supabase
         .from('online_payments')
@@ -126,14 +137,24 @@ export async function startPayment(req: Request, purpose: OnlinePurpose, targetI
         action: 'ONLINE_PAYMENT_START',
         resource: 'payments',
         resourceId: id,
-        details: { purpose, targetId, amount: t.amount },
+        details: { purpose: c.purpose, targetId: c.targetId, amount: c.amount, items: c.items?.length },
         req,
     });
-    return { reference: id, checkoutUrl: checkout.checkout_url, amount: t.amount, currency: env.BACHS_CURRENCY };
+    return { reference: id, checkoutUrl: checkout.checkout_url, amount: c.amount, currency: env.BACHS_CURRENCY };
+}
+
+/** Starts a Bachs checkout for what is still owed on one due, registration or team. */
+export async function startPayment(req: Request, purpose: OnlinePurpose, targetId: string) {
+    if (!onlinePaymentsEnabled())
+        throw new AppError('Online payment is not set up yet. Please pay the association directly.', 503);
+    if (purpose === 'EXAM_FEES') throw new AppError('Exam fees are paid from the Exam fees page.', 400);
+    const t = await resolveTarget(req, purpose, targetId);
+    if (t.amount <= 0) throw new AppError('Nothing is owed here. It is already paid.', 400);
+    return beginCheckout(req, { purpose, targetId, ...t });
 }
 
 /** The same ledger entries the manual "record payment" screens make, attributed to the payer. */
-async function applyToLedger(pay: Payment): Promise<'applied' | 'nothing-owed'> {
+async function applyToLedger(pay: Payment): Promise<'applied' | 'nothing-owed' | 'partial'> {
     const amount = Number(pay.amount);
     const now = new Date().toISOString();
 
@@ -182,6 +203,8 @@ async function applyToLedger(pay: Payment): Promise<'applied' | 'nothing-owed'> 
         if (error) throw new AppError('Could not record the payment.', 500);
         return 'applied';
     }
+
+    if (pay.purpose === 'EXAM_FEES') return applyExamFees(pay.id, pay.payerId, pay.items ?? []);
 
     const { data: team } = await supabase.from('programme_teams').select('*').eq('id', pay.targetId).single();
     if (!team) throw new AppError('Team missing', 500);
@@ -234,15 +257,18 @@ async function settle(pay: Payment, checkoutId: string, chargeId: string | null 
 
     try {
         const result = await applyToLedger(pay);
-        if (result === 'nothing-owed') {
+        if (result !== 'applied') {
             await supabase
                 .from('online_payments')
                 .update({
                     status: 'REVIEW',
-                    reviewReason: 'Paid after the balance was already cleared. Refund this payment.',
+                    reviewReason:
+                        result === 'partial'
+                            ? 'Some of the fees paid for were already paid. Refund the difference.'
+                            : 'Paid after the balance was already cleared. Refund this payment.',
                 })
                 .eq('id', pay.id);
-            logger.warn({ paymentId: pay.id }, 'online payment arrived with nothing owed');
+            logger.warn({ paymentId: pay.id, result }, 'online payment applied with nothing or only part owed');
         }
     } catch (err) {
         await supabase.from('online_payments').update({ status: 'PENDING', paidAt: null }).eq('id', pay.id);

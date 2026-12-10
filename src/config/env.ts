@@ -23,6 +23,11 @@ const envSchema = z.object({
     /** Bachs online payments. Without a key the "Pay online" buttons report that it is not set up. */
     BACHS_API_KEY: optional(z.string().min(10)),
     BACHS_WEBHOOK_SECRET: optional(z.string().min(10)),
+    /** Exam fees and unpaid annual dues stop an exam starting. Off until the association is ready. */
+    ENFORCE_EXAM_PAYMENTS: z
+        .enum(['true', 'false'])
+        .default('false')
+        .transform((v) => v === 'true'),
     BACHS_CURRENCY: z.string().length(3).default('NGN'),
     /** Public address of the web app. Bachs sends people back here after paying; it must be reachable from the internet. */
     PUBLIC_APP_URL: optional(z.string().url()),

@@ -204,8 +204,8 @@ describe('team entries', () => {
     });
     it('fee is per team: payment settles the team and all its members', async () => {
         db.tables.programmes[0].fee = 10000;
-        const a = as(admin1);
-        await request(a).post('/p1/teams').send(body());
+        await request(as(admin1)).post('/p1/teams').send(body());
+        const a = as(officer);
         const id = db.tables.programme_teams[0].id;
         expect(db.tables.programme_registrations[0].paymentStatus).toBe('PENDING');
         await request(a).patch(`/p1/teams/${id}/payment`).send({ amount: 4000 });
@@ -214,6 +214,14 @@ describe('team entries', () => {
         expect(db.tables.programme_teams[0].paymentStatus).toBe('PAID');
         expect(db.tables.programme_registrations.every((r) => r.paymentStatus === 'PAID')).toBe(true);
         expect((await request(a).delete(`/p1/teams/${id}`)).status).toBe(409); // paid: cannot withdraw
+    });
+    it('a church admin cannot mark their team paid by hand', async () => {
+        db.tables.programmes[0].fee = 10000;
+        await request(as(admin1)).post('/p1/teams').send(body());
+        const id = db.tables.programme_teams[0].id;
+        const res = await request(as(admin1)).patch(`/p1/teams/${id}/payment`).send({ amount: 10000 });
+        expect(res.status).toBe(403);
+        expect(db.tables.programme_teams[0].paymentStatus).toBe('PENDING');
     });
     it('an unpaid team can be withdrawn, freeing its members', async () => {
         const a = as(admin1);

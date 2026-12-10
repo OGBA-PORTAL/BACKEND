@@ -1,5 +1,6 @@
 import { logAudit } from '../utils/auditLogger.js';
 import { checkExamEligibility } from '../domain/eligibility.js';
+import { accessContext, accessFor } from '../services/examFee.service.js';
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
 import { catchAsync } from '../utils/catchAsync.js';
@@ -254,9 +255,12 @@ export const getPublishedExams = catchAsync(async (req: Request, res: Response, 
     // The server owns the eligibility rule so the UI never has to re-implement it (A4)
     const memberRankLevel: number = req.user.ranks?.level ?? 0;
 
+    const payCtx = await accessContext(req.user);
+
     // Flatten the attempt count into a plain number
     const examsWithCount = ((exams ?? []) as unknown as ExamRow[]).map((exam) => ({
         ...exam,
+        access: accessFor(payCtx, { title: String(exam.title ?? ''), rankLevel: exam.ranks?.level ?? null }),
         eligibility: checkExamEligibility(memberRankLevel, exam.ranks?.level ?? 1),
         attemptCount: Array.isArray(exam.exam_attempts) ? (exam.exam_attempts[0]?.count ?? 0) : 0,
         exam_attempts: undefined,
