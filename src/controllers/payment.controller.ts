@@ -1,0 +1,40 @@
+import { Request, Response } from 'express';
+import { supabase } from '../config/supabase.js';
+import { OnlinePurpose } from '../domain/onlinePayment.js';
+import { verifyWebhook } from '../services/bachs.service.js';
+import { handleEvent, paymentStatus, startPayment } from '../services/onlinePayment.service.js';
+import { catchAsync } from '../utils/catchAsync.js';
+
+/** POST /payments/{dues|registrations|teams}/:id — start paying what is owed; returns the Bachs checkout address. */
+export const startFor = (purpose: OnlinePurpose) =>
+    catchAsync(async (req: Request, res: Response) => {
+        const result = await startPayment(req, purpose, String(req.params.id));
+        res.status(201).json({ status: 'success', data: result });
+    });
+
+/** GET /payments/status?checkoutId= — the state of our record, for the "payment complete" page. */
+export const getStatus = catchAsync(async (req: Request, res: Response) => {
+    const data = await paymentStatus(req, String(req.query.checkoutId));
+    res.json({ status: 'success', data });
+});
+
+/** GET /payments/review — payments where money arrived but could not be applied automatically (association only). */
+export const listForReview = catchAsync(async (_req: Request, res: Response) => {
+    const { data } = await supabase
+        .from('online_payments')
+        .select('id, purpose, amount, currency, churchId, paidAt, reviewReason, checkoutId')
+        .eq('status', 'REVIEW')
+        .order('createdAt', { ascending: false })
+        .limit(200);
+    res.json({ status: 'success', results: (data ?? []).length, data: { payments: data ?? [] } });
+});
+
+/**
+ * POST /webhooks/bachs — mounted with express.raw so the signature is checked against the exact bytes Bachs sent.
+ * 400 only for a bad signature; any failure of our own handling is a 5xx so Bachs sends the event again.
+ */
+export const bachsWebhook = catchAsync(async (req: Request, res: Response) => {
+    const event = verifyWebhook(req.body as Buffer, req.headers);
+    await handleEvent(event);
+    res.status(200).json({ received: true });
+});

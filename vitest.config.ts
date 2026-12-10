@@ -12,6 +12,8 @@ export default defineConfig({
             SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
             JWT_SECRET: 'test-jwt-secret-for-unit-tests',
             COOKIE_SECRET: 'test-cookie-secret-for-unit-tests',
+            BACHS_API_KEY: 'sk_sandbox_unit_test_key',
+            BACHS_WEBHOOK_SECRET: 'whsec_unit_test_secret',
         },
     },
 });

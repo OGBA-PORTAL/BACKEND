@@ -17,6 +17,8 @@ import reportRoutes from './routes/report.routes.js'; // NEW
 import notificationRoutes from './routes/notification.routes.js'; // Notifications
 import { AppError } from './utils/AppError.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { bachsWebhook } from './controllers/payment.controller.js';
+import paymentRoutes from './routes/payment.routes.js';
 import { apiLimiter } from './middleware/rateLimit.js';
 
 const app = express();
@@ -40,6 +42,8 @@ app.use(
     }),
 );
 app.use(morgan(env.NODE_ENV === 'production' ? 'combined' : 'dev', { skip: () => env.NODE_ENV === 'test' }));
+// Bachs signs the exact bytes it sends, so its webhook gets the raw body (and is not behind the API rate limit)
+app.post('/api/webhooks/bachs', express.raw({ type: '*/*', limit: '1mb' }), bachsWebhook);
 app.use(express.json());
 app.use(cookieParser(env.COOKIE_SECRET));
 
@@ -57,6 +61,7 @@ app.use('/api/ranks', rankRoutes);
 app.use('/api/invites', inviteRoutes);
 app.use('/api/programmes', programmeRoutes);
 app.use('/api/dues', duesRoutes);
+app.use('/api/payments', paymentRoutes);
 app.use('/api/exams', examRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/results', resultRoutes);
