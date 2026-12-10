@@ -1,6 +1,7 @@
 import { NextFunction, Request, Response } from 'express';
 import bcrypt from 'bcrypt';
 import { supabase } from '../config/supabase.js';
+import { minPasswordLength } from '../domain/passwords.js';
 import { startSession } from '../services/token.service.js';
 import { AppError } from '../utils/AppError.js';
 import { catchAsync } from '../utils/catchAsync.js';
@@ -37,6 +38,11 @@ export const updateMe = catchAsync(async (req: Request, res: Response, next: Nex
 // PATCH /users/me/password
 export const changeMyPassword = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     const { currentPassword, newPassword } = req.body;
+
+    const min = minPasswordLength(req.user.role);
+    if (String(newPassword).length < min) {
+        return next(new AppError(`Choose a password of at least ${min} characters.`, 400));
+    }
 
     // Fetch user with password
     const { data: user, error } = await supabase.from('users').select('id, password').eq('id', req.user.id).single();

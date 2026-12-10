@@ -19,14 +19,19 @@ export const loginBody = z.object({
     password: z.string().min(1, 'Password is required'),
 });
 
-export const registerBody = z.object({
-    firstName: name,
-    lastName: name,
-    password,
-    churchId: optionalId,
-    rankId: optionalId,
-    role: z.enum(['RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN']).nullish(),
-});
+export const registerBody = z
+    .object({
+        firstName: name,
+        lastName: name,
+        password,
+        churchId: optionalId,
+        rankId: optionalId,
+        role: z.enum(['RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN']).nullish(),
+    })
+    .refine((b) => !b.role || b.role === 'RA' || b.password.length >= 10, {
+        message: 'Executive accounts need a password of at least 10 characters',
+        path: ['password'],
+    });
 
 // ---------- users ----------
 export const updateMeBody = z.object({ firstName: name.optional(), lastName: name.optional() });

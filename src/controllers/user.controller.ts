@@ -1,6 +1,7 @@
 import { registerMembers } from '../services/member.service.js';
 import { memberStats } from '../services/memberStats.service.js';
 import { bulkSetStatus, listUsers, UserListQuery } from '../services/userAdmin.service.js';
+import { minPasswordLength } from '../domain/passwords.js';
 import { canAdministerUser, canAssignRole, canManageUser } from '../domain/roles.js';
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
@@ -265,10 +266,6 @@ export const forceResetPassword = catchAsync(async (req: Request, res: Response,
     const { id } = req.params;
     const { newPassword, mustChange = true } = req.body;
 
-    if (!newPassword || newPassword.length < 6) {
-        return next(new AppError('Please provide a new password with at least 6 characters.', 400));
-    }
-
     if (id === req.user.id) {
         return next(new AppError('Please use your own profile settings to change your password.', 400));
     }
@@ -289,6 +286,11 @@ export const forceResetPassword = catchAsync(async (req: Request, res: Response,
                 403,
             ),
         );
+    }
+
+    const min = minPasswordLength(targetUser.role);
+    if (!newPassword || String(newPassword).length < min) {
+        return next(new AppError(`Choose a password of at least ${min} characters for this account.`, 400));
     }
 
     // Hash the new password

@@ -150,6 +150,17 @@ describe('P7: first-login password change', () => {
             .send({ newPassword: 'brandnew1' });
         expect(db.tables.users[1].mustChangePassword).toBe(true);
     });
+    it('executives need 10+ characters, children only 6', async () => {
+        const officer = asUser({ id: 'o9', role: 'ASSOCIATION_OFFICER' });
+        db.tables.users.push({ id: 'ca9', role: 'CHURCH_ADMIN', churchId: 'c1', password: 'x' });
+        expect((await request(officer).patch('/users/ca9/reset').send({ newPassword: 'short1234' })).status).toBe(400);
+        expect((await request(officer).patch('/users/ca9/reset').send({ newPassword: 'long-enough-1' })).status).toBe(
+            200,
+        );
+        const church = asUser({ id: 'a1', role: 'CHURCH_ADMIN', churchId: 'c1' });
+        expect((await request(church).patch('/users/u2/reset').send({ newPassword: 'abcdef' })).status).toBe(200);
+        expect((await request(church).patch('/users/u2/reset').send({ newPassword: 'abcde' })).status).toBe(400);
+    });
     it('an admin can set a password the member keeps (no forced change)', async () => {
         await request(asUser({ id: 'a1', role: 'CHURCH_ADMIN', churchId: 'c1' }))
             .patch('/users/u2/reset')
