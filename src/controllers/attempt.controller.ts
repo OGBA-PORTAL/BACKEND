@@ -1,3 +1,5 @@
+import { checkExamEligibility } from '../domain/eligibility.js';
+import { gradeAnswers, provisionalScore } from '../domain/grading.js';
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
 import { catchAsync } from '../utils/catchAsync.js';
@@ -52,8 +54,9 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
             if (userRank) userRankLevel = userRank.level;
         }
 
-        if (examRankLevel !== userRankLevel + 1) {
-            return next(new AppError(`You are only eligible to take the promotional exam for your exact next rank (Level ${userRankLevel + 1}).`, 403));
+        const eligibility = checkExamEligibility(userRankLevel, examRankLevel);
+        if (!eligibility.eligible) {
+            return next(new AppError(eligibility.reason!, 403));
         }
     }
 
@@ -248,9 +251,6 @@ export const submitAttempt = catchAsync(async (req: Request, res: Response, next
     if (attempt?.exams?.status === 'PAUSED') return next(new AppError('This exam is currently paused by an administrator. You cannot submit right now.', 403));
     if (attempt.status === 'SUBMITTED') return next(new AppError('Attempt already submitted', 400));
 
-    // Calculate Score
-    let rawScore = 0;
-
     // Fetch the actual questions that were assigned to this attempt
     // (We stored IDs in attempt.questions)
     // Actually, we can just fetch all questions for the exam to be safe/faster in one query
@@ -261,30 +261,14 @@ export const submitAttempt = catchAsync(async (req: Request, res: Response, next
 
     if (!questions) return next(new AppError('Questions not found', 500));
 
-    // Grading Map
-    const questionMap = new Map(questions.map(q => [q.id, q]));
-
-    // Iterate answers
-    for (const [qId, selectedOption] of Object.entries(answers)) {
-        const question = questionMap.get(qId);
-        if (question) {
-            if (question.correctOption === selectedOption) {
-                rawScore += question.points;
-            }
-        }
-    }
-
-    // Calculate total possible points (sum of all assigned questions)
-    const maxScore = questions.reduce((sum, q) => sum + q.points, 0);
-    const percentageScore = maxScore > 0 ? Math.round((rawScore / maxScore) * 100) : 0;
-    // Calculate Passing Status (based on weighted score)
+    const { maxScore, percentage: percentageScore } = gradeAnswers(questions, answers || {});
 
     // Update Attempt
     const { error: updateError } = await supabase
         .from('exam_attempts')
         .update({
             examScore: percentageScore, // Store original raw percentage
-            score: Math.round(percentageScore * 0.8), // Initial weighted score (LTC/Hiking 0)
+            score: provisionalScore(percentageScore), // Exam portion only; LTC/Hiking are added at assessment
             totalPoints: maxScore,
             status: 'SUBMITTED',
             submittedAt: new Date().toISOString(),

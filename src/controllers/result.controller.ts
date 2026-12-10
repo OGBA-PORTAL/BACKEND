@@ -1,3 +1,4 @@
+import { cleanAssessmentScore, computeResult, HIKING_MAX, LTC_MAX } from '../domain/grading.js';
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
 import { catchAsync } from '../utils/catchAsync.js';
@@ -353,14 +354,15 @@ export const updateAssessment = catchAsync(async (req: Request, res: Response, n
 
     if (fetchError || !attempt) return next(new AppError('Attempt not found', 404));
 
-    // Ensure scores are numbers to prevent NaN issues in DB
-    const cleanLtc = Number(ltcScore) || 0;
-    const cleanHiking = Number(hikingScore) || 0;
-
-    const examCore = (attempt.examScore || 0) * 0.8;
-    const finalScore = Math.round(examCore + cleanLtc + cleanHiking);
+    const cleanLtc = cleanAssessmentScore(ltcScore, LTC_MAX);
+    const cleanHiking = cleanAssessmentScore(hikingScore, HIKING_MAX);
     const examsObj = Array.isArray(attempt.exams) ? attempt.exams[0] : attempt.exams;
-    const passed = finalScore >= (examsObj?.passMark || 50);
+    const { score: finalScore, passed } = computeResult({
+        examPercentage: attempt.examScore,
+        ltcScore: cleanLtc,
+        hikingScore: cleanHiking,
+        passMark: examsObj?.passMark,
+    });
 
     const { data: updated, error } = await supabase
         .from('exam_attempts')
@@ -424,18 +426,23 @@ export const bulkUpdateAssessments = catchAsync(async (req: Request, res: Respon
 
         if (!attempt) return null;
 
-        const examCore = (attempt.examScore || 0) * 0.8;
-        const finalScore = Math.round(examCore + (ltcScore || 0) + (hikingScore || 0));
+        const cleanLtc = cleanAssessmentScore(ltcScore, LTC_MAX);
+        const cleanHiking = cleanAssessmentScore(hikingScore, HIKING_MAX);
         const examsObj = Array.isArray(attempt.exams) ? attempt.exams[0] : attempt.exams;
-        const passed = finalScore >= (examsObj?.passMark || 50);
+        const { score: finalScore, passed } = computeResult({
+            examPercentage: attempt.examScore,
+            ltcScore: cleanLtc,
+            hikingScore: cleanHiking,
+            passMark: examsObj?.passMark,
+        });
 
         const { data: updated } = await supabase
             .from('exam_attempts')
             .update({ 
-                ltcScore, 
-                hikingScore, 
+                ltcScore: cleanLtc,
+                hikingScore: cleanHiking,
                 score: finalScore,
-                passed 
+                passed
             })
             .eq('id', id)
             .select()
