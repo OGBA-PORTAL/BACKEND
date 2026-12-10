@@ -362,7 +362,7 @@ describe('the exam gate', () => {
     });
     it('unpaid annual dues of the church block its members even when their own fee is paid', async () => {
         const year = new Date().getFullYear();
-        db.tables.dues_years.push({ id: 'y1', year, amount: 50000 });
+        db.tables.dues_years.push({ id: 'y1', year, amount: 0 });
         db.tables.church_dues.push({ id: 'd1', duesYearId: 'y1', churchId: 'c1', amountDue: 50000, amountPaid: 0 });
         await request(as(officer))
             .post('/record')
@@ -373,9 +373,17 @@ describe('the exam gate', () => {
         db.tables.church_dues[0].amountPaid = 50000; // the church pays
         expect((await start(newbie)).status).toBe(201);
     });
+    it('a church the admin has not given an amount yet is not blocked', async () => {
+        const year = new Date().getFullYear();
+        db.tables.dues_years.push({ id: 'y1', year, amount: 0 });
+        await request(as(officer))
+            .post('/record')
+            .send({ userIds: ['new'] });
+        expect((await start(newbie)).status).toBe(201);
+    });
     it('another church with paid dues is not affected by this church owing', async () => {
         const year = new Date().getFullYear();
-        db.tables.dues_years.push({ id: 'y1', year, amount: 50000 });
+        db.tables.dues_years.push({ id: 'y1', year, amount: 0 });
         db.tables.church_dues.push(
             { id: 'd1', duesYearId: 'y1', churchId: 'c1', amountDue: 50000, amountPaid: 0 },
             { id: 'd2', duesYearId: 'y1', churchId: 'c2', amountDue: 50000, amountPaid: 50000 },

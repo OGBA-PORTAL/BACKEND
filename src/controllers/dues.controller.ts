@@ -28,26 +28,51 @@ const getYear = async (id: string): Promise<YearRow> => {
     return data as YearRow;
 };
 
-/** Churches created after the year was set up still owe it: add any missing rows at the year's standard amount. */
-const ensureRows = async (y: YearRow) => {
+/**
+ * The admin gives each church the amount it owes. Sets it for churches that have none yet and changes it for ones that
+ * do (what was already paid is kept, and the status is worked out again).
+ */
+const applyAmounts = async (y: YearRow, entries: { churchId: string; amount: number }[]) => {
+    const last = new Map(entries.map((e) => [e.churchId, e.amount]));
+    const ids = [...last.keys()];
+    if (ids.length === 0) return { created: 0, changed: 0 };
     const [{ data: churches }, { data: have }] = await Promise.all([
-        supabase.from('churches').select('id'),
-        supabase.from('church_dues').select('churchId').eq('duesYearId', y.id),
+        supabase.from('churches').select('id').in('id', ids),
+        supabase.from('church_dues').select('*').eq('duesYearId', y.id).in('churchId', ids),
     ]);
-    const owned = new Set((have ?? []).map((r) => r.churchId));
-    const missing = (churches ?? []).filter((c) => !owned.has(c.id));
-    if (missing.length > 0) {
-        await supabase.from('church_dues').insert(
-            missing.map((c) => ({
+    if ((churches ?? []).length !== ids.length) throw new AppError('One of the churches no longer exists.', 400);
+    const existing = new Map(((have ?? []) as DuesRow[]).map((r) => [r.churchId, r]));
+    const fresh = ids.filter((i) => !existing.has(i));
+    if (fresh.length > 0) {
+        const { error } = await supabase.from('church_dues').insert(
+            fresh.map((churchId) => ({
                 duesYearId: y.id,
-                churchId: c.id,
-                amountDue: y.amount,
+                churchId,
+                amountDue: last.get(churchId),
                 amountPaid: 0,
-                paymentStatus: duesStatus(Number(y.amount), 0),
+                paymentStatus: duesStatus(last.get(churchId)!, 0),
+                paidAt: null,
                 createdAt: new Date().toISOString(),
             })),
         );
+        if (error) throw new AppError('Could not save the amounts. Please try again.', 500);
     }
+    let changed = 0;
+    for (const [churchId, row] of existing) {
+        const amount = last.get(churchId)!;
+        if (Number(row.amountDue) === amount) continue;
+        const status = duesStatus(amount, Number(row.amountPaid));
+        await supabase
+            .from('church_dues')
+            .update({
+                amountDue: amount,
+                paymentStatus: status,
+                paidAt: status === 'PAID' ? (row.paidAt ?? new Date().toISOString()) : null,
+            })
+            .eq('id', row.id);
+        changed++;
+    }
+    return { created: fresh.length, changed };
 };
 
 const ownChurch = (req: Request): string => {
@@ -58,6 +83,10 @@ const ownChurch = (req: Request): string => {
 /** Association: every year with totals. Church admin: their own church's dues, year by year. */
 export const listDues = catchAsync(async (req: Request, res: Response) => {
     const { data: years } = await supabase.from('dues_years').select('*').order('year', { ascending: false });
+    const { data: allChurches } = isAssociationLevel(req.user.role)
+        ? await supabase.from('churches').select('id')
+        : { data: [] };
+    const churchCount = (allChurches ?? []).length;
     const ids = (years ?? []).map((y) => y.id);
     let q = supabase
         .from('church_dues')
@@ -68,7 +97,7 @@ export const listDues = catchAsync(async (req: Request, res: Response) => {
     const list = (years ?? []).map((y) => {
         const mine = ((rows ?? []) as DuesRow[]).filter((r) => r.duesYearId === y.id);
         return isAssociationLevel(req.user.role)
-            ? { ...y, totals: duesTotals(mine) }
+            ? { ...y, totals: { ...duesTotals(mine), notSet: Math.max(churchCount - mine.length, 0) } }
             : { ...y, myDues: mine[0] ?? null };
     });
     res.json({ status: 'success', results: list.length, data: { years: list } });
@@ -81,7 +110,8 @@ export const createDuesYear = catchAsync(async (req: Request, res: Response) => 
         .from('dues_years')
         .insert({
             year: req.body.year,
-            amount: req.body.amount,
+            amount: 0, // there is no standard amount: the admin sets each church's own
+
             dueDate: req.body.dueDate ?? null,
             note: req.body.note ?? null,
             createdBy: req.user.id,
@@ -90,13 +120,13 @@ export const createDuesYear = catchAsync(async (req: Request, res: Response) => 
         .select()
         .single();
     if (error || !y) throw new AppError('Could not set up the dues. Please try again.', 500);
-    await ensureRows(y as YearRow);
+    const done = await applyAmounts(y as YearRow, req.body.amounts);
     await logAudit({
         userId: req.user.id,
         action: 'DUES_YEAR_CREATE',
         resource: 'dues',
         resourceId: y.id,
-        details: { year: y.year, amount: y.amount },
+        details: { year: y.year, churchesSet: done.created },
         req,
     });
     res.status(201).json({ status: 'success', data: { year: y } });
@@ -106,31 +136,66 @@ export const createDuesYear = catchAsync(async (req: Request, res: Response) => 
 export const getDuesYear = catchAsync(async (req: Request, res: Response) => {
     const y = await getYear(String(req.params.id));
     if (isAssociationLevel(req.user.role)) {
-        await ensureRows(y);
         const [{ data: rows }, { data: churches }] = await Promise.all([
             supabase.from('church_dues').select('*').eq('duesYearId', y.id),
             supabase.from('churches').select('id, name'),
         ]);
-        const list = ((rows ?? []) as DuesRow[])
-            .map((r) => ({ ...r, churchName: (churches ?? []).find((c) => c.id === r.churchId)?.name ?? '' }))
+        const byChurch = new Map(((rows ?? []) as DuesRow[]).map((r) => [r.churchId, r]));
+        // Every church is listed. One with no amount yet comes back with amountDue null, so the admin can set it.
+        const list = (churches ?? [])
+            .map((c) => {
+                const r = byChurch.get(c.id);
+                return r
+                    ? { ...r, churchName: c.name }
+                    : {
+                          id: null,
+                          churchId: c.id,
+                          churchName: c.name,
+                          amountDue: null,
+                          amountPaid: 0,
+                          paymentStatus: null,
+                      };
+            })
             .sort((a, b) => a.churchName.localeCompare(b.churchName));
-        res.json({ status: 'success', data: { year: y, totals: duesTotals(list), churches: list } });
+        const set = list.filter((r) => r.id !== null) as (DuesRow & { churchName: string })[];
+        res.json({
+            status: 'success',
+            data: { year: y, totals: { ...duesTotals(set), notSet: list.length - set.length }, churches: list },
+        });
         return;
     }
-    await ensureRows(y);
     const { data: row } = await supabase
         .from('church_dues')
         .select('*')
         .eq('duesYearId', y.id)
         .eq('churchId', ownChurch(req))
-        .single();
-    if (!row) throw new AppError('Dues not found', 404);
+        .maybeSingle();
+    if (!row) {
+        // The association has not given this church an amount for the year yet.
+        res.json({ status: 'success', data: { year: y, myDues: null, payments: [] } });
+        return;
+    }
     const { data: payments } = await supabase
         .from('dues_payments')
         .select('id, amount, note, createdAt')
         .eq('churchDuesId', row.id)
         .order('createdAt', { ascending: true });
     res.json({ status: 'success', data: { year: y, myDues: row, payments: payments ?? [] } });
+});
+
+/** The association sets or changes the amounts for any number of churches in one go. */
+export const setAmounts = catchAsync(async (req: Request, res: Response) => {
+    const y = await getYear(String(req.params.id));
+    const done = await applyAmounts(y, req.body.amounts);
+    await logAudit({
+        userId: req.user.id,
+        action: 'DUES_AMOUNTS_SET',
+        resource: 'dues',
+        resourceId: y.id,
+        details: { year: y.year, ...done },
+        req,
+    });
+    res.json({ status: 'success', data: done });
 });
 
 /** The association writes off or lowers what one church owes . */

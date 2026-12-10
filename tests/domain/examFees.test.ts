@@ -27,15 +27,14 @@ describe('exam fee categories', () => {
 });
 
 describe('annual dues gate', () => {
-    it('no dues year set up: nothing blocks', () => expect(duesBlockExam(null, null)).toBe(false));
-    it('year set, church paid: open', () =>
-        expect(duesBlockExam({ amount: 50000 }, { amountDue: 50000, amountPaid: 50000 })).toBe(false));
+    const row = (amountDue: number, amountPaid: number) => ({ amountDue, amountPaid });
+    it('no dues year set up: nothing blocks', () => expect(duesBlockExam(false, null)).toBe(false));
+    it('year set, church paid: open', () => expect(duesBlockExam(true, row(50000, 50000))).toBe(false));
     it('year set, church part-paid or unpaid: blocked', () => {
-        expect(duesBlockExam({ amount: 50000 }, { amountDue: 50000, amountPaid: 20000 })).toBe(true);
-        expect(duesBlockExam({ amount: 50000 }, { amountDue: 50000, amountPaid: 0 })).toBe(true);
+        expect(duesBlockExam(true, row(50000, 20000))).toBe(true);
+        expect(duesBlockExam(true, row(30000, 0))).toBe(true);
     });
-    it('year set but the church has no row yet: it owes the standard amount, so blocked', () =>
-        expect(duesBlockExam({ amount: 50000 }, null)).toBe(true));
-    it('a waived church (owes 0) is open', () =>
-        expect(duesBlockExam({ amount: 50000 }, { amountDue: 0, amountPaid: 0 })).toBe(false));
+    it('year set but no amount given to this church yet: not blocked', () =>
+        expect(duesBlockExam(true, null)).toBe(false));
+    it('a waived church (owes 0) is open', () => expect(duesBlockExam(true, row(0, 0))).toBe(false));
 });

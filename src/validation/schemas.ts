@@ -243,15 +243,18 @@ export const createNotificationBody = z.object({
 });
 
 // ---------- annual dues ----------
+const churchAmount = z.object({ churchId: id, amount: z.number().min(0).max(100_000_000) });
 export const createDuesYearBody = z.object({
     year: z.number().int().min(2000).max(2100),
-    amount: z.number().min(0).max(100_000_000),
+    /** What each church owes this year. A church not listed has no amount yet and owes nothing until one is set. */
+    amounts: z.array(churchAmount).max(2000).default([]),
     dueDate: z
         .string()
         .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date')
         .nullish(),
     note: z.string().trim().max(300).nullish(),
 });
+export const setDuesAmountsBody = z.object({ amounts: z.array(churchAmount).min(1).max(2000) });
 export const duesRowParams = z.object({ rowId: id });
 export const adjustDuesBody = z.object({ amountDue: z.number().min(0).max(100_000_000) });
 export const duesPaymentBody = z.object({
