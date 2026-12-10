@@ -320,6 +320,8 @@ export const programmeReport = catchAsync(async (req: Request, res: Response) =>
 // ---------- payment & check-in ----------
 
 export const recordPayment = catchAsync(async (req: Request, res: Response) => {
+    if (!isAssociationLevel(req.user.role))
+        throw new AppError('Only the association records payments made outside the app. Pay online instead.', 403);
     const p = await getProgramme(String(req.params.id));
     if (!isPaid(p)) throw new AppError('This programme is free.', 400);
     if (p.entryMode === 'TEAM') throw new AppError('Payment is recorded for the whole team, not per member.', 400);

@@ -259,6 +259,8 @@ export const deleteTeam = catchAsync(async (req: Request, res: Response) => {
 
 /** Payment is for the whole team: the fee is per team, and every member's row follows the team's status. */
 export const recordTeamPayment = catchAsync(async (req: Request, res: Response) => {
+    if (!isAssociationLevel(req.user.role))
+        throw new AppError('Only the association records payments made outside the app. Pay online instead.', 403);
     const p = await teamProgramme(String(req.params.id));
     if (!isPaid(p)) throw new AppError('This programme is free.', 400);
     const team = await getTeam(req, p);

@@ -187,16 +187,18 @@ describe('payment, check-in, reports', () => {
             .send({ userIds: ['u3'] });
     });
     it('part payments accumulate until the fee is covered', async () => {
-        await request(as(admin1)).patch('/p1/registrations/u1/payment').send({ amount: 500 });
+        await request(as(officer)).patch('/p1/registrations/u1/payment').send({ amount: 500 });
         expect(db.tables.programme_registrations[0]).toMatchObject({ amountPaid: 500, paymentStatus: 'PENDING' });
-        await request(as(admin1)).patch('/p1/registrations/u1/payment').send({ amount: 1500 });
+        await request(as(officer)).patch('/p1/registrations/u1/payment').send({ amount: 1500 });
         expect(db.tables.programme_registrations[0]).toMatchObject({ amountPaid: 2000, paymentStatus: 'PAID' });
     });
-    it('a church admin cannot record payment for another church; paid registrations cannot be cancelled', async () => {
-        expect((await request(as(admin1)).patch('/p1/registrations/u3/payment').send({ amount: 100 })).status).toBe(
-            403,
-        );
-        await request(as(admin1)).patch('/p1/registrations/u1/payment').send({ amount: 100 });
+    it('a church admin cannot mark fees paid by hand (they pay online); only the association records payments', async () => {
+        const res = await request(as(admin1)).patch('/p1/registrations/u1/payment').send({ amount: 100 });
+        expect(res.status).toBe(403);
+        expect(db.tables.programme_registrations[0].amountPaid).toBe(0);
+    });
+    it('paid registrations cannot be cancelled', async () => {
+        await request(as(officer)).patch('/p1/registrations/u1/payment').send({ amount: 100 });
         expect((await request(as(ada)).delete('/p1/registrations/u1')).status).toBe(409);
     });
     it('check-in is idempotent and flags unpaid fees', async () => {

@@ -53,7 +53,7 @@ router.get(
 );
 router.patch(
     '/:id/registrations/:userId/payment',
-    executives,
+    association,
     validate({ params: v.programmeMemberParams, body: v.recordPaymentBody }),
     ctrl.recordPayment,
 );
@@ -70,7 +70,7 @@ router.patch(
 router.delete('/:id/teams/:teamId', executives, validate({ params: v.teamParams }), teams.deleteTeam);
 router.patch(
     '/:id/teams/:teamId/payment',
-    executives,
+    association,
     validate({ params: v.teamParams, body: v.recordPaymentBody }),
     teams.recordTeamPayment,
 );
