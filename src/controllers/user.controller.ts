@@ -1,3 +1,4 @@
+import { canAdministerUser, canAssignRole, canManageUser, rolesBelow } from '../domain/roles.js';
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
 import { catchAsync } from '../utils/catchAsync.js';
@@ -64,12 +65,6 @@ export const changeMyPassword = catchAsync(async (req: Request, res: Response, n
     res.status(200).json({ status: 'success', message: 'Password updated successfully' });
 });
 
-const roleHierarchy: Record<string, number> = {
-    'SYSTEM_ADMIN': 4,
-    'ASSOCIATION_OFFICER': 3,
-    'CHURCH_ADMIN': 2,
-    'RA': 1
-};
 
 // GET /users — Admin: list all users (Scoped by Role)
 export const getAllUsers = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
@@ -121,12 +116,8 @@ export const bulkUpdateStatus = catchAsync(async (req: Request, res: Response, n
         return next(new AppError('Invalid status value', 400));
     }
 
-    const myRoleLevel = roleHierarchy[req.user.role];
-
     // Determine which roles this admin can target
-    const targetableRoles = Object.entries(roleHierarchy)
-        .filter(([, level]) => level < myRoleLevel)
-        .map(([role]) => role);
+    const targetableRoles = rolesBelow(req.user.role);
 
     if (targetableRoles.length === 0) {
         return next(new AppError('You do not have permission to bulk-update any users.', 403));
@@ -228,16 +219,8 @@ export const updateUserStatus = catchAsync(async (req: Request, res: Response, n
 
     if (fetchErr || !targetUser) return next(new AppError('User not found', 404));
 
-    const myRoleLevel = roleHierarchy[req.user.role];
-
-    // Church admin scope check
-    if (req.user.role === 'CHURCH_ADMIN' && targetUser.churchId !== req.user.churchId) {
-        return next(new AppError('You can only update members of your own church', 403));
-    }
-
-    // Role hierarchy check
-    if (roleHierarchy[targetUser.role] >= myRoleLevel) {
-        return next(new AppError('You cannot update the status of this user role', 403));
+    if (!canManageUser(req.user, targetUser)) {
+        return next(new AppError('You do not have permission to update the status of this user', 403));
     }
 
     const { data: updated, error } = await supabase
@@ -280,19 +263,8 @@ export const deleteUser = catchAsync(async (req: Request, res: Response, next: N
 
     if (fetchError || !targetUser) return next(new AppError('User not found', 404));
 
-    const callerRole = req.user.role;
-    const targetRole = targetUser.role;
-
-    // Hierarchy enforcement
-    const allowedDeletions: Record<string, string[]> = {
-        SYSTEM_ADMIN: ['ASSOCIATION_OFFICER', 'CHURCH_ADMIN', 'RA'],
-        ASSOCIATION_OFFICER: ['CHURCH_ADMIN', 'RA'],
-        CHURCH_ADMIN: [],
-    };
-
-    const permitted = allowedDeletions[callerRole] ?? [];
-    if (!permitted.includes(targetRole)) {
-        return next(new AppError(`You do not have permission to delete a ${targetRole.replace(/_/g, ' ')}`, 403));
+    if (!canAdministerUser(req.user, targetUser)) {
+        return next(new AppError(`You do not have permission to delete a ${targetUser.role.replace(/_/g, ' ')}`, 403));
     }
 
     const { error: deleteError } = await supabase.from('users').delete().eq('id', id);
@@ -326,22 +298,10 @@ export const updateUserRole = catchAsync(async (req: Request, res: Response, nex
 
     if (fetchErr || !targetUser) return next(new AppError('User not found', 404));
 
-    const callerRole = req.user.role;
-    const currentRole = targetUser.role;
-
-    // Roles each caller can manage
-    const manageable: Record<string, string[]> = {
-        SYSTEM_ADMIN: ['RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER'],
-        ASSOCIATION_OFFICER: ['RA', 'CHURCH_ADMIN'],
-        CHURCH_ADMIN: [],
-    };
-
-    const allowed = manageable[callerRole] ?? [];
-
-    if (!allowed.includes(currentRole)) {
-        return next(new AppError(`You cannot change the role of a ${currentRole.replace(/_/g, ' ')}`, 403));
+    if (!canAdministerUser(req.user, targetUser)) {
+        return next(new AppError(`You cannot change the role of a ${targetUser.role.replace(/_/g, ' ')}`, 403));
     }
-    if (!allowed.includes(newRole)) {
+    if (!canAssignRole(req.user, newRole)) {
         return next(new AppError(`You cannot assign the role ${newRole.replace(/_/g, ' ')}`, 403));
     }
 
@@ -385,19 +345,8 @@ export const updateUserAdmin = catchAsync(async (req: Request, res: Response, ne
 
     if (fetchError || !targetUser) return next(new AppError('User not found', 404));
 
-    const callerRole = req.user.role;
-    const targetRole = targetUser.role;
-
-    // Hierarchy enforcement
-    const manageable: Record<string, string[]> = {
-        SYSTEM_ADMIN: ['RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER'],
-        ASSOCIATION_OFFICER: ['RA', 'CHURCH_ADMIN'],
-        CHURCH_ADMIN: [],
-    };
-
-    const permitted = manageable[callerRole] ?? [];
-    if (!permitted.includes(targetRole)) {
-        return next(new AppError(`You do not have permission to edit a ${targetRole.replace(/_/g, ' ')}'s profile`, 403));
+    if (!canAdministerUser(req.user, targetUser)) {
+        return next(new AppError(`You do not have permission to edit a ${targetUser.role.replace(/_/g, ' ')}'s profile`, 403));
     }
 
     // Build update payload
@@ -459,26 +408,8 @@ export const forceResetPassword = catchAsync(async (req: Request, res: Response,
 
     if (fetchError || !targetUser) return next(new AppError('User not found', 404));
 
-    const callerRole = req.user.role;
-    const targetRole = targetUser.role;
-
-    // Hierarchy enforcement
-    let hasPermission = false;
-
-    if (callerRole === 'SYSTEM_ADMIN') {
-        hasPermission = true;
-    } else if (callerRole === 'ASSOCIATION_OFFICER' || callerRole === 'GLOBAL_ADMIN') {
-        if (['RA', 'CHURCH_ADMIN'].includes(targetRole)) {
-            hasPermission = true;
-        }
-    } else if (callerRole === 'CHURCH_ADMIN') {
-        if (targetRole === 'RA' && targetUser.churchId === req.user.churchId) {
-            hasPermission = true;
-        }
-    }
-
-    if (!hasPermission) {
-        return next(new AppError(`You do not have permission to reset the password for this ${targetRole.replace(/_/g, ' ')}.`, 403));
+    if (!canManageUser(req.user, targetUser)) {
+        return next(new AppError(`You do not have permission to reset the password for this ${targetUser.role.replace(/_/g, ' ')}.`, 403));
     }
 
     // Hash the new password
@@ -497,7 +428,7 @@ export const forceResetPassword = catchAsync(async (req: Request, res: Response,
         action: 'FORCE_PASSWORD_RESET',
         resourceId: id as string,
         resource: 'USER',
-        details: { targetRole }
+        details: { targetRole: targetUser.role }
     });
 
     res.status(200).json({
