@@ -53,6 +53,42 @@ export const registerMembersBody = z.object({
 
 export const selfRegisterBody = z.object({ firstName: name, lastName: name, password });
 
+const isoDate = z.string().datetime({ offset: true }).nullish();
+export const programmeTypes = ['ANNUAL_DUES', 'LTC', 'CAMP', 'HIKING', 'CONVENTION', 'LOVE_FEAST', 'OTHER'] as const;
+const programmeFields = z.object({
+    title: z.string().trim().min(2).max(120),
+    type: z.enum(programmeTypes),
+    description: z.string().trim().max(5000).nullish(),
+    startsAt: isoDate,
+    endsAt: isoDate,
+    venue: z.string().trim().max(200).nullish(),
+    registrationDeadline: isoDate,
+    capacity: z.number().int().positive().max(100000).nullish(),
+    fee: z.number().min(0).max(100_000_000).nullish(),
+    isJoint: z.boolean(),
+    status: z.enum(['DRAFT', 'PUBLISHED', 'CLOSED', 'CANCELLED']),
+});
+const datesInOrder = (d: { startsAt?: string | null; endsAt?: string | null }) =>
+    !d.startsAt || !d.endsAt || new Date(d.endsAt) >= new Date(d.startsAt);
+export const createProgrammeBody = programmeFields
+    .partial({ type: true, isJoint: true, status: true })
+    .refine(datesInOrder, { message: 'The end must not be before the start', path: ['endsAt'] });
+export const updateProgrammeBody = programmeFields
+    .partial()
+    .refine(datesInOrder, { message: 'The end must not be before the start', path: ['endsAt'] });
+export const programmeMemberParams = z.object({ id, userId: id });
+export const registerProgrammeBody = z.object({ userIds: z.array(id).min(1).max(300).optional() });
+export const recordPaymentBody = z.object({
+    amount: z.number().positive().max(100_000_000),
+    note: z.string().trim().max(200).nullish(),
+});
+export const checkInBody = z.object({ raNumber: z.string().trim().min(3).max(60) });
+export const guestsBody = z.object({
+    names: z.array(z.string().trim().min(1).max(80)).min(1).max(100),
+    organisation: z.string().trim().min(1).max(80).optional(),
+});
+export const programmeRegistrationsQuery = z.object({ churchId: z.string().trim().min(1).optional() });
+
 export const listUsersQuery = z.object({
     page: z.coerce.number().int().min(1).optional(),
     pageSize: z.coerce.number().int().min(1).max(200).optional(),

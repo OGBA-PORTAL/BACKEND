@@ -25,6 +25,9 @@ export interface Target {
     churchId?: string | null;
 }
 
+/** System Admin and Association Officers run association-wide matters (programmes, all churches). */
+export const isAssociationLevel = (role: string): boolean => role === 'SYSTEM_ADMIN' || role === 'ASSOCIATION_OFFICER';
+
 export const isRole = (value: unknown): value is Role => ROLES.includes(value as Role);
 
 /** Unknown roles have level 0 so they can never outrank anyone. */
