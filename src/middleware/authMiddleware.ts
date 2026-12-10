@@ -1,10 +1,12 @@
 import { Request, Response, NextFunction } from 'express';
-import { promisify } from 'util';
 import jwt from 'jsonwebtoken';
 import { AppError } from '../utils/AppError.js';
 import { catchAsync } from '../utils/catchAsync.js';
 import { env } from '../config/env.js';
 import { supabase } from '../config/supabase.js';
+import type { AuthUser } from '../types/auth.js';
+
+const PASSWORD_CHANGE_ALLOWED = new Set(['/api/users/me', '/api/users/me/password']);
 
 export const protect = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     // 1) Getting token and check of it's there
@@ -20,14 +22,15 @@ export const protect = catchAsync(async (req: Request, res: Response, next: Next
     }
 
     // 2) Verification token
-    // @ts-ignore
-    const decoded = await promisify(jwt.verify)(token, env.JWT_SECRET);
+    const decoded = jwt.verify(token, env.JWT_SECRET) as jwt.JwtPayload;
 
     // 3) Check if user still exists
     const { data: currentUser, error } = await supabase
         .from('users')
-        .select('*, churches(name, code), ranks(name, level)')
-        .eq('id', (decoded as any).id)
+        .select(
+            'id, raNumber, firstName, lastName, role, status, churchId, rankId, passwordChangedAt, mustChangePassword, churches(name, code), ranks(name, level)',
+        )
+        .eq('id', decoded.id)
         .single();
 
     if (error || !currentUser) {
@@ -40,19 +43,22 @@ export const protect = catchAsync(async (req: Request, res: Response, next: Next
 
     // 4) Check if user changed password after the token was issued
     if (currentUser.passwordChangedAt) {
-        const changedTimestamp = parseInt(
-            (new Date(currentUser.passwordChangedAt).getTime() / 1000).toString(),
-            10
-        );
+        const changedTimestamp = parseInt((new Date(currentUser.passwordChangedAt).getTime() / 1000).toString(), 10);
 
         // decoded.iat is in seconds
-        if ((decoded as any).iat < changedTimestamp) {
+        if ((decoded.iat as number) < changedTimestamp) {
             return next(new AppError('User recently changed password! Please log in again.', 401));
         }
     }
 
     // GRANT ACCESS TO PROTECTED ROUTE
-    req.user = currentUser;
+    // PostgREST returns many-to-one joins (churches, ranks) as objects; supabase-js's untyped inference says arrays.
+    req.user = currentUser as unknown as AuthUser;
+
+    // A member still on their temporary password may only change it (or read who they are).
+    if (req.user.mustChangePassword && !PASSWORD_CHANGE_ALLOWED.has(req.originalUrl.split('?')[0].replace(/\/$/, ''))) {
+        return next(new AppError('PASSWORD_CHANGE_REQUIRED: please set a new password before continuing.', 403));
+    }
     next();
 });
 

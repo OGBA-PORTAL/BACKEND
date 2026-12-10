@@ -1,13 +1,10 @@
-import { Request, Response, NextFunction } from 'express';
+import { Request, Response } from 'express';
 import { supabase } from '../config/supabase.js';
 import { catchAsync } from '../utils/catchAsync.js';
 import { AppError } from '../utils/AppError.js';
 
-export const listRanks = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-    const { data: ranks, error } = await supabase
-        .from('ranks')
-        .select('*')
-        .order('level', { ascending: true }); // Order by level (1, 2, 3...)
+export const listRanks = catchAsync(async (req: Request, res: Response) => {
+    const { data: ranks, error } = await supabase.from('ranks').select('*').order('level', { ascending: true }); // Order by level (1, 2, 3...)
 
     if (error) {
         throw new AppError(error.message, 500);

@@ -1,27 +1,13 @@
 import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
 import { catchAsync } from '../utils/catchAsync.js';
 import { AppError } from '../utils/AppError.js';
 import { authService } from '../services/auth.service.js';
 import { NotificationService } from '../services/notification.service.js';
-import { env } from '../config/env.js';
+import { startSession } from '../services/token.service.js';
+import { canAssignRole } from '../domain/roles.js';
 
-const signToken = (id: string) => {
-    return jwt.sign({ id }, env.JWT_SECRET, {
-        expiresIn: '90d', // 90 days for now
-    });
-};
-
-const createSendToken = (user: any, statusCode: number, res: Response) => {
-    const token = signToken(user.id);
-
-    const cookieOptions = {
-        expires: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000), // 90 days
-        httpOnly: true,
-        secure: env.NODE_ENV === 'production',
-    };
-
-    res.cookie('jwt', token, cookieOptions);
+const createSendToken = (user: { id: string; password?: unknown }, statusCode: number, res: Response) => {
+    const token = startSession(res, user.id);
 
     // Remove password from output
     user.password = undefined;
@@ -36,15 +22,25 @@ const createSendToken = (user: any, statusCode: number, res: Response) => {
 };
 
 export const signup = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-    // Enforce Church Scope for Church Admins
-    if (req.user && req.user.role === 'CHURCH_ADMIN') {
+    // Church Admins can only register members of their own church
+    if (req.user.role === 'CHURCH_ADMIN') {
         if (req.body.churchId && req.body.churchId !== req.user.churchId) {
             return next(new AppError('Church Admins can only register users for their own church', 403));
         }
-        // Force their church ID and lock role to RA — Church Admins cannot create elevated accounts
         req.body.churchId = req.user.churchId;
-        req.body.role = 'RA';
     }
+
+    // Callers may only create accounts below their own role (e.g. an officer cannot mint a System Admin)
+    const requestedRole = req.body.role || 'RA';
+    if (!canAssignRole(req.user, requestedRole)) {
+        return next(
+            new AppError(
+                `You do not have permission to create a ${String(requestedRole).replace(/_/g, ' ')} account`,
+                403,
+            ),
+        );
+    }
+    req.body.role = requestedRole;
 
     const newUser = await authService.signup(req.body);
 
@@ -53,14 +49,16 @@ export const signup = catchAsync(async (req: Request, res: Response, next: NextF
             newUser.churchId,
             'New Member Registration',
             `${newUser.firstName} ${newUser.lastName} has just registered as a member.`,
-            'SUCCESS'
+            'SUCCESS',
         );
     }
 
-    createSendToken(newUser, 201, res);
+    // An admin creating an account must not receive a session for it (B8)
+    newUser.password = undefined;
+    res.status(201).json({ status: 'success', data: { user: newUser } });
 });
 
-export const login = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
+export const login = catchAsync(async (req: Request, res: Response) => {
     const { raNumber, password } = req.body;
     const user = await authService.login(raNumber, password);
     createSendToken(user, 200, res);

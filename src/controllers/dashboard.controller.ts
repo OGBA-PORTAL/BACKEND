@@ -1,9 +1,8 @@
-import { Request, Response, NextFunction } from 'express';
+import { Request, Response } from 'express';
 import { supabase } from '../config/supabase.js';
 import { catchAsync } from '../utils/catchAsync.js';
-import { AppError } from '../utils/AppError.js';
 
-export const getDashboardStats = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
+export const getDashboardStats = catchAsync(async (req: Request, res: Response) => {
     // Parallel fetching for performance
     const [
         { count: raCount },
@@ -11,28 +10,30 @@ export const getDashboardStats = catchAsync(async (req: Request, res: Response, 
         { count: churchCount },
         { count: examCount },
         { count: attemptCount },
-        { data: rankBreakdownData }
+        { data: rankBreakdownData },
     ] = await Promise.all([
         supabase.from('users').select('*', { count: 'exact', head: true }).eq('role', 'RA'),
         supabase.from('users').select('*', { count: 'exact', head: true }).eq('role', 'CHURCH_ADMIN'),
         supabase.from('churches').select('*', { count: 'exact', head: true }),
         supabase.from('exams').select('*', { count: 'exact', head: true }).eq('status', 'PUBLISHED'),
         supabase.from('exam_attempts').select('*', { count: 'exact', head: true }).eq('status', 'SUBMITTED'),
-        supabase.from('users').select('rankId, ranks:rankId(id, name, level)').in('role', ['RA', 'CHURCH_ADMIN'])
+        supabase.from('users').select('rankId, ranks:rankId(id, name, level)').in('role', ['RA', 'CHURCH_ADMIN']),
     ]);
 
     // Build rank breakdown: group RA users by rank
     const rankMap: Record<string, { id: string; name: string; level: number; count: number }> = {};
-    (rankBreakdownData || []).forEach((u: any) => {
-        const id = u.ranks?.id || 'unranked';
-        const name = u.ranks?.name || 'N/A (Candidate)';
-        const level = u.ranks?.level ?? 0;
+    ((rankBreakdownData || []) as unknown as { ranks: { id: string; name: string; level: number } | null }[]).forEach(
+        (u) => {
+            const id = u.ranks?.id || 'unranked';
+            const name = u.ranks?.name || 'N/A (Candidate)';
+            const level = u.ranks?.level ?? 0;
 
-        if (!rankMap[id]) {
-            rankMap[id] = { id, name, level, count: 0 };
-        }
-        rankMap[id].count++;
-    });
+            if (!rankMap[id]) {
+                rankMap[id] = { id, name, level, count: 0 };
+            }
+            rankMap[id].count++;
+        },
+    );
     const rankBreakdown = Object.values(rankMap).sort((a, b) => a.level - b.level);
 
     res.status(200).json({
@@ -44,7 +45,7 @@ export const getDashboardStats = catchAsync(async (req: Request, res: Response, 
             totalChurches: churchCount || 0,
             activeExams: examCount || 0,
             examsTaken: attemptCount || 0,
-            rankBreakdown
-        }
+            rankBreakdown,
+        },
     });
 });

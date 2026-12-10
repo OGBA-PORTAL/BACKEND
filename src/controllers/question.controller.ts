@@ -1,3 +1,5 @@
+import { parseOptions } from '../utils/options.js';
+import type { QuestionInput } from '../validation/schemas.js';
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
 import { catchAsync } from '../utils/catchAsync.js';
@@ -14,7 +16,7 @@ export const addQuestion = catchAsync(async (req: Request, res: Response, next: 
     }
 
     // Map 'A', 'B', 'C', 'D' to 0, 1, 2, 3
-    const optionMap: { [key: string]: number } = { 'A': 0, 'B': 1, 'C': 2, 'D': 3 };
+    const optionMap: { [key: string]: number } = { A: 0, B: 1, C: 2, D: 3 };
     const correctOptionIndex = optionMap[correctAnswer];
 
     if (correctOptionIndex === undefined) {
@@ -32,7 +34,7 @@ export const addQuestion = catchAsync(async (req: Request, res: Response, next: 
             text,
             options: JSON.stringify(optionsArray), // stored as JSONB array
             correctOption: correctOptionIndex,
-            points: points || 1
+            points: points || 1,
         })
         .select()
         .single();
@@ -41,7 +43,7 @@ export const addQuestion = catchAsync(async (req: Request, res: Response, next: 
 
     res.status(201).json({
         status: 'success',
-        data: { question }
+        data: { question },
     });
 });
 
@@ -53,9 +55,9 @@ export const batchAddQuestions = catchAsync(async (req: Request, res: Response, 
         return next(new AppError('questions array is required', 400));
     }
 
-    const optionMap: { [key: string]: number } = { 'A': 0, 'B': 1, 'C': 2, 'D': 3 };
+    const optionMap: { [key: string]: number } = { A: 0, B: 1, C: 2, D: 3 };
 
-    const toInsert = questions.map((q: any) => {
+    const toInsert = (questions as QuestionInput[]).map((q) => {
         const optionsArray = [q.options.A, q.options.B, q.options.C, q.options.D];
         const correctIndex = optionMap[q.correctAnswer];
         return {
@@ -63,7 +65,7 @@ export const batchAddQuestions = catchAsync(async (req: Request, res: Response, 
             text: q.text,
             options: JSON.stringify(optionsArray),
             correctOption: correctIndex !== undefined ? correctIndex : 0,
-            points: q.points || 1
+            points: q.points || 1,
         };
     });
 
@@ -86,17 +88,12 @@ export const getExamQuestions = catchAsync(async (req: Request, res: Response, n
 
     if (error) return next(new AppError(error.message, 500));
 
-    const parsedQuestions = questions.map((q: any) => {
-        let opts = q.options;
-        if (typeof opts === 'string') opts = JSON.parse(opts);
-        if (typeof opts === 'string') opts = JSON.parse(opts); // Handle double-stringified
-        return { ...q, options: Array.isArray(opts) ? opts : [] };
-    });
+    const parsedQuestions = questions.map((q) => ({ ...q, options: parseOptions(q.options, q.id) }));
 
     res.status(200).json({
         status: 'success',
         results: parsedQuestions.length,
-        data: { questions: parsedQuestions }
+        data: { questions: parsedQuestions },
     });
 });
 
@@ -104,10 +101,7 @@ export const getExamQuestions = catchAsync(async (req: Request, res: Response, n
 export const deleteQuestion = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     const { id } = req.params;
 
-    const { error } = await supabase
-        .from('questions')
-        .delete()
-        .eq('id', id);
+    const { error } = await supabase.from('questions').delete().eq('id', id);
 
     if (error) return next(new AppError(error.message, 500));
 

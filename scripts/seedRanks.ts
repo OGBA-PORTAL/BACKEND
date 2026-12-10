@@ -10,7 +10,7 @@ const ranks = [
     { name: 'Dean', level: 7 },
     { name: 'Ambassador', level: 8 },
     { name: 'Ambassador Extraordinary', level: 9 },
-    { name: 'Ambassador Plenipotentiary', level: 10 }
+    { name: 'Ambassador Plenipotentiary', level: 10 },
 ];
 
 const seedRanks = async () => {
@@ -18,18 +18,12 @@ const seedRanks = async () => {
 
     for (const rank of ranks) {
         // Check if exists
-        const { data: existing } = await supabase
-            .from('ranks')
-            .select('id')
-            .eq('name', rank.name)
-            .single();
+        const { data: existing } = await supabase.from('ranks').select('id').eq('name', rank.name).single();
 
         if (existing) {
             console.log(`Rank '${rank.name}' already exists.`);
         } else {
-            const { error } = await supabase
-                .from('ranks')
-                .insert(rank);
+            const { error } = await supabase.from('ranks').insert(rank);
 
             if (error) {
                 console.error(`Error inserting ${rank.name}:`, error.message);

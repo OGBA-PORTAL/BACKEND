@@ -3,8 +3,17 @@ import { supabase } from '../config/supabase.js';
 import { generateRaNumber } from '../utils/raGenerator.js';
 import { AppError } from '../utils/AppError.js';
 
+export interface SignupInput {
+    firstName: string;
+    lastName: string;
+    password: string;
+    churchId?: string | null;
+    rankId?: string | null;
+    role?: string | null;
+}
+
 export class AuthService {
-    async signup(userData: any) {
+    async signup(userData: SignupInput) {
         // Sanitize inputs: Convert empty strings to null/undefined
         if (userData.churchId === '') userData.churchId = null;
         if (userData.rankId === '') userData.rankId = null;
@@ -51,12 +60,12 @@ export class AuthService {
             .ilike('lastName', first)
             .limit(1);
 
-        const existingDuplicate = (forwardMatch?.[0]) ?? (reverseMatch?.[0]) ?? null;
+        const existingDuplicate = forwardMatch?.[0] ?? reverseMatch?.[0] ?? null;
 
         if (existingDuplicate) {
             throw new AppError(
                 `A member named "${existingDuplicate.firstName} ${existingDuplicate.lastName}" already exists in this church (RA No: ${existingDuplicate.raNumber}). If this is a different person, please contact a System Admin.`,
-                409
+                409,
             );
         }
 
