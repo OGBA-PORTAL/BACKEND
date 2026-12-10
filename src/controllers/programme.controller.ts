@@ -36,7 +36,7 @@ export const listProgrammes = catchAsync(async (req: Request, res: Response) => 
         ids.length
             ? supabase
                   .from('programme_registrations')
-                  .select('programmeId, userId, paymentStatus, checkedInAt, responses')
+                  .select('id, programmeId, userId, paymentStatus, checkedInAt, responses')
                   .in('programmeId', ids)
             : { data: [] },
         ids.length ? supabase.from('programme_guests').select('programmeId').in('programmeId', ids) : { data: [] },
@@ -53,7 +53,12 @@ export const listProgrammes = catchAsync(async (req: Request, res: Response) => 
                     : (regs ?? []).filter((r) => r.programmeId === p.id).length,
             guestCount: (guests ?? []).filter((g) => g.programmeId === p.id).length,
             myRegistration: mine
-                ? { paymentStatus: mine.paymentStatus, checkedIn: !!mine.checkedInAt, responses: mine.responses ?? {} }
+                ? {
+                      id: mine.id,
+                      paymentStatus: mine.paymentStatus,
+                      checkedIn: !!mine.checkedInAt,
+                      responses: mine.responses ?? {},
+                  }
                 : null,
         };
     });
