@@ -194,7 +194,7 @@ export const bulkUpdateStatus = catchAsync(async (req: Request, res: Response, n
             .in('id', chunk);
 
         if (error) {
-            console.error(`[bulkUpdateStatus] Chunk failing at index ${i}:`, JSON.stringify(error));
+            logger.error({ err: error, index: i }, 'bulkUpdateStatus chunk failed');
             return next(new AppError(error.message, 500));
         }
     }
@@ -210,7 +210,7 @@ export const bulkUpdateStatus = catchAsync(async (req: Request, res: Response, n
         const chunk = safeUserIds.slice(i, i + CHUNK_SIZE);
         notifyPromises.push(
             NotificationService.notifyUsers(chunk, notifyTitle, notifyMessage, notifyType)
-                .catch(e => console.error('Bulk notification chunk error:', e))
+                .catch(err => logger.error({ err }, 'Bulk notification chunk error'))
         );
     }
     // Let notifications flush in the background

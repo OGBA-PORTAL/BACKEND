@@ -1,3 +1,4 @@
+import { logger } from '../lib/logger.js';
 import { supabase } from '../config/supabase.js';
 
 interface NotifyParams {
@@ -13,7 +14,7 @@ export const NotificationService = {
         try {
             await supabase.from('notifications').insert([{ userId, title, message, type }]);
         } catch (error) {
-            console.error('Failed to send notification to user', userId, error);
+            logger.error({ err: error, userId }, 'Failed to send notification');
         }
     },
 
@@ -24,7 +25,7 @@ export const NotificationService = {
         try {
             await supabase.from('notifications').insert(payload);
         } catch (error) {
-            console.error('Failed to dispatch bulk notifications', error);
+            logger.error({ err: error }, 'Failed to dispatch bulk notifications');
         }
     },
 
@@ -37,7 +38,7 @@ export const NotificationService = {
                 await this.notifyUsers(userIds, title, message, type);
             }
         } catch (error) {
-            console.error(`Failed to notify role ${role}`, error);
+            logger.error({ err: error, role }, 'Failed to notify role');
         }
     },
 
@@ -54,7 +55,7 @@ export const NotificationService = {
                 await this.notifyUsers(userIds, title, message, type);
             }
         } catch (error) {
-            console.error(`Failed to notify admins of church ${churchId}`, error);
+            logger.error({ err: error, churchId }, 'Failed to notify church admins');
         }
     }
 };

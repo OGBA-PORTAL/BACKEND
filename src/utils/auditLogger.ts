@@ -1,3 +1,4 @@
+import { logger } from '../lib/logger.js';
 import { Request } from 'express';
 import { supabase } from '../config/supabase.js';
 
@@ -33,9 +34,9 @@ export const logAudit = async ({ userId, action, resource, resourceId, details, 
             });
 
         if (error) {
-            console.error('Failed to write audit log:', error.message);
+            logger.error({ err: error }, 'Failed to write audit log');
         }
     } catch (err) {
-        console.error('Audit logging exception:', err);
+        logger.error({ err }, 'Audit logging exception');
     }
 };

@@ -1,3 +1,4 @@
+import { toOptionViews } from '../utils/options.js';
 import { checkExamEligibility } from '../domain/eligibility.js';
 import { gradeAnswers, provisionalScore } from '../domain/grading.js';
 import { isPastDeadline, secondsRemaining } from '../domain/attemptTiming.js';
@@ -102,20 +103,7 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
 
         // Prepare response (Shuffle Options again for security)
         const questionsForFrontend = orderedQuestions.map(q => {
-            // Safely parse options whether they are an array or stringified JSON
-            let opts = q.options;
-            if (typeof opts === 'string') {
-                try {
-                    opts = JSON.parse(opts);
-                    // Handle double-encoded strings just in case
-                    if (typeof opts === 'string') opts = JSON.parse(opts);
-                } catch (e) {
-                    console.error(`Error parsing options for question ${q.id}:`, e);
-                    opts = [];
-                }
-            }
-
-            const optionsWithId = Array.isArray(opts) ? opts.map((opt: string, index: number) => ({ id: index, text: opt })) : [];
+            const optionsWithId = toOptionViews(q.options, q.id);
             const shuffledOptions = shuffleArray(optionsWithId);
 
             return {
@@ -188,21 +176,7 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
     // Better: Send options as objects { id: 0, text: "A" }, { id: 1, text: "B" } shuffled.
 
     const questionsForFrontend = selectedQuestions.map(q => {
-        // Safely parse options whether they are an array or stringified JSON
-        let opts = q.options;
-        if (typeof opts === 'string') {
-            try {
-                opts = JSON.parse(opts);
-                // Handle double-encoded strings just in case
-                if (typeof opts === 'string') opts = JSON.parse(opts);
-            } catch (e) {
-                console.error(`Error parsing options for question ${q.id}:`, e);
-                opts = [];
-            }
-        }
-
-        // Map to objects with original index
-        const optionsWithId = Array.isArray(opts) ? opts.map((opt: string, index: number) => ({ id: index, text: opt })) : [];
+        const optionsWithId = toOptionViews(q.options, q.id);
 
         // Shuffle options
         const shuffledOptions = shuffleArray(optionsWithId);

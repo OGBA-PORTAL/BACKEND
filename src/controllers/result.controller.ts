@@ -1,4 +1,6 @@
+import { logger } from '../lib/logger.js';
 import { cleanAssessmentScore, computeResult, HIKING_MAX, LTC_MAX } from '../domain/grading.js';
+import { toOptionViews } from '../utils/options.js';
 import { presentForAdmin, presentForMember, resultOutcome } from '../domain/resultView.js';
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
@@ -230,17 +232,7 @@ export const getDetailedResult = catchAsync(async (req: Request, res: Response, 
 
     // Format the questions to include what the student picked
     const detailedQuestions = questions.map(q => {
-        let parsedOptions = [];
-        try {
-            parsedOptions = typeof q.options === 'string' ? JSON.parse(q.options) : q.options;
-            if (typeof parsedOptions === 'string') parsedOptions = JSON.parse(parsedOptions);
-        } catch (e) {
-            console.error('Error parsing options:', e);
-        }
-
-        const optionsWithIndex = Array.isArray(parsedOptions)
-            ? parsedOptions.map((optText, index) => ({ id: index, text: optText }))
-            : [];
+        const optionsWithIndex = toOptionViews(q.options, q.id);
 
         const studentAnswerId = studentAnswers[q.id] !== undefined ? studentAnswers[q.id] : null;
         const isCorrect = studentAnswerId === q.correctOption;
@@ -352,7 +344,7 @@ export const updateAssessment = catchAsync(async (req: Request, res: Response, n
         .single();
 
     if (error) {
-        console.error('Assessment update failed:', error);
+        logger.error({ err: error }, 'Assessment update failed');
         return next(new AppError(error.message, 500));
     }
 
