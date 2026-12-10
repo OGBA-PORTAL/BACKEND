@@ -10,6 +10,8 @@ const envSchema = z.object({
     SUPABASE_ANON_KEY: z.string().min(1, 'SUPABASE_ANON_KEY is required'),
     SUPABASE_SERVICE_ROLE_KEY: z.string().min(1, 'SUPABASE_SERVICE_ROLE_KEY is required'),
     JWT_SECRET: z.string().min(10, 'JWT_SECRET must be at least 10 characters'),
+    /** How long a login stays valid. */
+    JWT_EXPIRES_DAYS: z.coerce.number().int().min(1).max(365).default(30),
     COOKIE_SECRET: z.string().min(10, 'COOKIE_SECRET must be at least 10 characters'),
 });
 

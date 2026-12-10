@@ -3,6 +3,7 @@ import request from 'supertest';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('../src/config/env.js', () => ({ env: { NODE_ENV: 'production' } }));
+vi.mock('../src/lib/logger.js', () => ({ logger: { error: vi.fn() } }));
 
 const { errorHandler } = await import('../src/middleware/errorHandler.js');
 

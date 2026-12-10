@@ -1,3 +1,4 @@
+import { startSession } from '../services/token.service.js';
 import { canAdministerUser, canAssignRole, canManageUser, rolesBelow } from '../domain/roles.js';
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
@@ -57,12 +58,14 @@ export const changeMyPassword = catchAsync(async (req: Request, res: Response, n
 
     const { error: updateError } = await supabase
         .from('users')
-        .update({ password: hashed })
+        .update({ password: hashed, passwordChangedAt: new Date().toISOString() })
         .eq('id', req.user.id);
 
     if (updateError) return next(new AppError(updateError.message, 500));
 
-    res.status(200).json({ status: 'success', message: 'Password updated successfully' });
+    // Every older token is now invalid (see authMiddleware); hand the user a fresh one so they stay signed in here.
+    const token = startSession(res, req.user.id);
+    res.status(200).json({ status: 'success', message: 'Password updated successfully', token });
 });
 
 
@@ -418,7 +421,7 @@ export const forceResetPassword = catchAsync(async (req: Request, res: Response,
     // Update password
     const { error: updateError } = await supabase
         .from('users')
-        .update({ password: hashed })
+        .update({ password: hashed, passwordChangedAt: new Date().toISOString() })
         .eq('id', id);
 
     if (updateError) return next(new AppError(updateError.message, 500));
