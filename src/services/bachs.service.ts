@@ -56,7 +56,14 @@ export interface BachsEvent {
     id: string;
     type: string;
     created_at: string;
-    data: { checkout_id?: string; reference?: string; charge_id?: string | null; [k: string]: unknown };
+    data: {
+        checkout_id?: string;
+        reference?: string;
+        charge_id?: string | null;
+        /** checkout.completed carries the charge as an object instead of charge_id */
+        charge?: { id?: string | null } | null;
+        [k: string]: unknown;
+    };
 }
 
 /** Verifies X-Bachs-Signature-V2 (timestamp, every v1 value) against the raw body. Throws a 400 when it does not match. */

@@ -269,7 +269,7 @@ export async function handleEvent(event: BachsEvent): Promise<void> {
                     .eq('id', pay.id)
                     .eq('status', 'PENDING');
             } else {
-                await settle(pay as Payment, checkoutId, event.data.charge_id);
+                await settle(pay as Payment, checkoutId, event.data.charge_id ?? event.data.charge?.id);
             }
         }
     }

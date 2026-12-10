@@ -204,6 +204,17 @@ describe('Bachs webhook', () => {
         expect(db.tables.dues_payments[0]).toMatchObject({ amount: 30000, recordedBy: 'ca1' });
         expect(row()).toMatchObject({ status: 'PAID', chargeId: 'ch_1' });
     });
+    it('records the charge id whichever event arrives first (checkout.completed nests it under charge)', async () => {
+        await start('/dues/d1');
+        paid();
+        const ev = {
+            ...succeeded('evt_1', row() as never),
+            type: 'checkout.completed',
+            data: { checkout_id: row().checkoutId, reference: row().id, charge: { id: 'ch_nested' } },
+        };
+        await deliver(ev);
+        expect(row()).toMatchObject({ status: 'PAID', chargeId: 'ch_nested' });
+    });
     it('applies a payment once however it is delivered: same event twice, or checkout.completed after collection.succeeded', async () => {
         await start('/dues/d1');
         paid();
