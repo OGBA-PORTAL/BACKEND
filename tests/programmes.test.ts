@@ -21,6 +21,7 @@ const as = (user: Record<string, unknown>) => {
     });
     app.get('/', ctrl.listProgrammes);
     app.post('/', validate({ body: v.createProgrammeBody }), ctrl.createProgramme);
+    app.patch('/:id', validate({ body: v.updateProgrammeBody }), ctrl.updateProgramme);
     app.delete('/:id', ctrl.deleteProgramme);
     app.patch('/:id/registrations/:userId/responses', validate({ body: v.updateResponsesBody }), ctrl.updateResponses);
     app.post('/:id/register', validate({ body: v.registerProgrammeBody }), ctrl.registerForProgramme);
@@ -74,6 +75,7 @@ beforeEach(() => {
         programmes: [programme(), programme({ id: 'draft', status: 'DRAFT' })],
         programme_registrations: [],
         programme_teams: [],
+        notifications: [],
         programme_guests: [],
         audit_logs: [],
     });
@@ -325,5 +327,35 @@ describe('per-event registration forms', () => {
             .post('/')
             .send({ title: 'Quiz', type: 'PARADE_COMPETITION', formFields: [troop] });
         expect(ok.status).toBe(201);
+    });
+});
+
+describe('opening notices', () => {
+    beforeEach(() => {
+        db.tables.users.push(member('ca1', 'c1', { role: 'CHURCH_ADMIN' }));
+        db.tables.notifications = [];
+    });
+    it('publishing a draft tells active members and church admins, once', async () => {
+        const res = await request(as(officer)).patch('/draft').send({ status: 'PUBLISHED' });
+        expect(res.status).toBe(200);
+        const to = db.tables.notifications.map((n) => n.userId).sort();
+        expect(to).toEqual(['ca1', 'u1', 'u2', 'u3']); // not the suspended member
+        expect(db.tables.notifications[0].title).toContain('New event');
+        db.tables.notifications.length = 0;
+        await request(as(officer)).patch('/draft').send({ title: 'Renamed' });
+        await request(as(officer)).patch('/draft').send({ status: 'CLOSED' });
+        await request(as(officer)).patch('/draft').send({ status: 'PUBLISHED' }); // reopening is not a new event
+        expect(db.tables.notifications).toHaveLength(0);
+    });
+    it('creating a programme already published announces it; a draft does not', async () => {
+        await request(as(officer)).post('/').send({ title: 'Draft one' });
+        expect(db.tables.notifications).toHaveLength(0);
+        await request(as(officer)).post('/').send({ title: 'Live one', status: 'PUBLISHED' });
+        expect(db.tables.notifications.length).toBeGreaterThan(0);
+    });
+    it('a team event goes to church admins only', async () => {
+        db.tables.programmes[1].entryMode = 'TEAM';
+        await request(as(officer)).patch('/draft').send({ status: 'PUBLISHED' });
+        expect(db.tables.notifications.map((n) => n.userId)).toEqual(['ca1']);
     });
 });

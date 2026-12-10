@@ -17,6 +17,7 @@ import {
     MemberRow,
     RegistrationRow,
 } from '../services/programmeAccess.js';
+import { announceProgramme } from '../services/programmeNotice.service.js';
 import { isAssociationLevel } from '../domain/roles.js';
 import { AppError } from '../utils/AppError.js';
 import { catchAsync } from '../utils/catchAsync.js';
@@ -80,6 +81,7 @@ export const createProgramme = catchAsync(async (req: Request, res: Response) =>
         details: { title: data.title },
         req,
     });
+    if (data.status === 'PUBLISHED') await announceProgramme(data);
     res.status(201).json({ status: 'success', data: { programme: data } });
 });
 
@@ -109,6 +111,8 @@ export const updateProgramme = catchAsync(async (req: Request, res: Response) =>
         details: req.body,
         req,
     });
+    // Only the move from draft to published announces; later edits and reopening stay quiet.
+    if (current.status === 'DRAFT' && data.status === 'PUBLISHED') await announceProgramme(data);
     res.json({ status: 'success', data: { programme: data } });
 });
 
