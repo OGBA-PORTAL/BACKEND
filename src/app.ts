@@ -18,6 +18,9 @@ import { apiLimiter } from './middleware/rateLimit.js';
 
 const app = express();
 
+// Behind Render's proxy: use the real client IP (rate limiting, logs) from X-Forwarded-For.
+if (env.NODE_ENV === 'production') app.set('trust proxy', 1);
+
 // Middleware
 app.use(helmet());
 app.use(cors({
