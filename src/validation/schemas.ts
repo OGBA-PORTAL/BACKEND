@@ -233,3 +233,20 @@ export const createNotificationBody = z.object({
     message: z.string().trim().min(1).max(1000),
     type: z.enum(['INFO', 'ALERT', 'SUCCESS']).optional(),
 });
+
+// ---------- annual dues ----------
+export const createDuesYearBody = z.object({
+    year: z.number().int().min(2000).max(2100),
+    amount: z.number().min(0).max(100_000_000),
+    dueDate: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date')
+        .nullish(),
+    note: z.string().trim().max(300).nullish(),
+});
+export const duesRowParams = z.object({ rowId: id });
+export const adjustDuesBody = z.object({ amountDue: z.number().min(0).max(100_000_000) });
+export const duesPaymentBody = z.object({
+    amount: z.number().positive().max(100_000_000),
+    note: z.string().trim().max(200).nullish(),
+});
