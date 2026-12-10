@@ -10,6 +10,7 @@ import { AppError } from '../utils/AppError.js';
 import { logAudit } from '../utils/auditLogger.js';
 import { BachsEvent, createCheckout, getCheckout, onlinePaymentsEnabled } from './bachs.service.js';
 import { applyExamFees } from './examFeeLedger.js';
+import { announcePayment } from './paymentNotices.js';
 import { getProgramme, loadMembers } from './programmeAccess.js';
 
 interface Payment {
@@ -257,6 +258,7 @@ async function settle(pay: Payment, checkoutId: string, chargeId: string | null 
 
     try {
         const result = await applyToLedger(pay);
+        if (result === 'applied') await announcePayment(pay);
         if (result !== 'applied') {
             await supabase
                 .from('online_payments')
@@ -315,5 +317,5 @@ export async function paymentStatus(req: Request, checkoutId: string) {
     const mine = pay.payerId === req.user.id;
     const church = req.user.role === 'CHURCH_ADMIN' && pay.churchId === req.user.churchId;
     if (!mine && !church && !isAssociationLevel(req.user.role)) throw forbid();
-    return { status: pay.status, purpose: pay.purpose, amount: Number(pay.amount), currency: pay.currency };
+    return { id: pay.id, status: pay.status, purpose: pay.purpose, amount: Number(pay.amount), currency: pay.currency };
 }

@@ -12,6 +12,8 @@ router.post('/dues/:id', validate({ params: v.idParams }), ctrl.startFor('DUES')
 router.post('/registrations/:id', validate({ params: v.idParams }), ctrl.startFor('REGISTRATION'));
 router.post('/teams/:id', validate({ params: v.idParams }), ctrl.startFor('TEAM'));
 router.get('/status', validate({ query: v.paymentStatusQuery }), ctrl.getStatus);
+router.get('/mine', ctrl.listMine);
+router.get('/:id/receipt', validate({ params: v.receiptParams }), ctrl.getReceipt);
 router.get('/review', auth.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), ctrl.listForReview);
 
 export default router;

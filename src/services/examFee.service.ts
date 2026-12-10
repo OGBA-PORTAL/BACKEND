@@ -144,6 +144,44 @@ export async function ensureFees(members: MemberRow[]): Promise<FeeRow[]> {
     return result;
 }
 
+function describeFee(m: MemberRow, f: FeeRow | undefined, rates: FeeRate[], top: number) {
+    const level = nextExamLevel(rankOf(m)?.level ?? null, top);
+    const rate = level ? rateFor(level, rates) : null;
+    const paid = !!f && f.rankLevel === level && f.status === 'PAID';
+    return {
+        id: m.id,
+        firstName: m.firstName,
+        lastName: m.lastName,
+        raNumber: m.raNumber,
+        rank: rankOf(m)?.name ?? null,
+        nextLevel: level,
+        category: rate?.category ?? null,
+        amount: rate?.amount ?? 0,
+        status: !level ? 'NO_EXAM' : !rate ? 'FREE' : paid ? 'PAID' : 'UNPAID',
+    } as const;
+}
+
+/** Exam fee status for a handful of members (the church members list shows it as a tag). Church-scoped. */
+export async function feeStatuses(user: AuthUser, ids: string[]) {
+    const [rates, top, members, fees] = await Promise.all([
+        loadRates(),
+        topRankLevel(),
+        loadMembers(ids),
+        openFees(ids),
+    ]);
+    const out: Record<string, string> = {};
+    for (const m of members) {
+        if (!isAssociationLevel(user.role) && m.churchId !== user.churchId) continue;
+        out[m.id] = describeFee(
+            m,
+            fees.find((f) => f.userId === m.id),
+            rates,
+            top,
+        ).status;
+    }
+    return out;
+}
+
 /** One church's members with what each owes for their next exam, a page at a time. */
 export async function listFees(
     user: AuthUser,
@@ -169,26 +207,12 @@ export async function listFees(
     const members = (data ?? []) as MemberRow[];
     const fees = await openFees(members.map((m) => m.id));
 
-    const describe = (m: MemberRow, f: FeeRow | undefined) => {
-        const level = nextExamLevel(rankOf(m)?.level ?? null, top);
-        const rate = level ? rateFor(level, rates) : null;
-        const paid = !!f && f.rankLevel === level && f.status === 'PAID';
-        return {
-            id: m.id,
-            firstName: m.firstName,
-            lastName: m.lastName,
-            raNumber: m.raNumber,
-            rank: rankOf(m)?.name ?? null,
-            nextLevel: level,
-            category: rate?.category ?? null,
-            amount: rate?.amount ?? 0,
-            status: !level ? 'NO_EXAM' : !rate ? 'FREE' : paid ? 'PAID' : 'UNPAID',
-        } as const;
-    };
     const rows = members.map((m) =>
-        describe(
+        describeFee(
             m,
             fees.find((f) => f.userId === m.id),
+            rates,
+            top,
         ),
     );
 
@@ -207,9 +231,11 @@ export async function listFees(
         const batch = (all ?? []) as MemberRow[];
         const batchFees = await openFees(batch.map((m) => m.id));
         for (const m of batch) {
-            const d = describe(
+            const d = describeFee(
                 m,
                 batchFees.find((f) => f.userId === m.id),
+                rates,
+                top,
             );
             if (d.status === 'UNPAID') {
                 unpaid += 1;
@@ -287,6 +313,8 @@ export interface Access {
     /** What would unlock it, for the page to offer a Pay button. */
     needs?: 'DUES' | 'EXAM_FEE';
     amount?: number;
+    /** The member's fee for this exam is paid and will be used when they start. */
+    feePaid?: boolean;
 }
 
 /** What blocks this member from starting exams right now, loaded once so a list of exams doesn't repeat the lookups. */
@@ -322,7 +350,7 @@ export function accessFor(ctx: AccessContext, exam: { title?: string; rankLevel?
     const rate = rateFor(exam.rankLevel, ctx.rates);
     if (!rate || rate.amount <= 0) return { ok: true };
     const voucher = ctx.vouchers.find((v) => v.rankLevel === exam.rankLevel && v.status === 'PAID');
-    if (voucher) return { ok: true, feeId: voucher.id };
+    if (voucher) return { ok: true, feeId: voucher.id, feePaid: true, amount: Number(voucher.amount) };
     return {
         ok: false,
         needs: 'EXAM_FEE',

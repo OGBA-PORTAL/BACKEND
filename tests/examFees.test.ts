@@ -41,6 +41,9 @@ const as = (user: Record<string, unknown>) => {
         next();
     });
     app.get('/fees', feeCtrl.list);
+    app.get('/fee-status', feeCtrl.statuses);
+    app.get('/payments/mine', payCtrl.listMine);
+    app.get('/payments/:id/receipt', payCtrl.getReceipt);
     app.post('/pay', feeCtrl.pay);
     app.post('/record', feeCtrl.record);
     app.patch('/rates/:id', feeCtrl.changeRate);
@@ -137,6 +140,7 @@ beforeEach(() => {
         exam_attempts: [],
         questions: [],
         audit_logs: [],
+        notifications: [],
     });
 });
 
@@ -410,5 +414,85 @@ describe('the exam gate', () => {
             .send({ userIds: ['new'] });
         const after = await request(as(newbie)).get('/published');
         expect(after.body.data.exams[0].access.ok).toBe(true);
+    });
+});
+
+describe('telling people, receipts and statuses', () => {
+    const settle = async (userIds: string[]) => {
+        await request(as(admin1)).post('/pay').send({ userIds });
+        const pay = db.tables.online_payments[0];
+        getCheckout.mockResolvedValue({
+            checkout_id: 'chk_1',
+            checkout_url: '',
+            status: 'completed',
+            reference: pay.id as string,
+            amount: pay.amount.toFixed(2),
+            currency: 'NGN',
+        });
+        await deliver({
+            id: 'evt_1',
+            type: 'collection.succeeded',
+            created_at: new Date().toISOString(),
+            organization_id: 'a',
+            data: { checkout_id: 'chk_1', reference: pay.id, charge_id: 'ch_9' },
+        });
+        return pay.id as string;
+    };
+
+    it('each member and the payer are notified when the payment lands', async () => {
+        await settle(['new', 'si']);
+        const to = (id: string) => db.tables.notifications.filter((n) => n.userId === id);
+        expect(to('new')[0].message).toMatch(/exam fee of ₦2,000 has been paid/);
+        expect(to('si')[0].message).toMatch(/₦3,000/);
+        expect(to('ca1')[0].message).toMatch(/2 exam fees paid, ₦5,000/);
+    });
+    it('the payer, a paid-for member and the association can open the receipt; another church cannot', async () => {
+        const id = await settle(['new', 'si']);
+        const r = await request(as(admin1)).get(`/payments/${id}/receipt`);
+        expect(r.status).toBe(200);
+        expect(r.body.data).toMatchObject({ amount: 5000, church: 'Alpha', chargeId: 'ch_9', purpose: 'EXAM_FEES' });
+        expect(r.body.data.receiptNo).toMatch(/^OGBA-[0-9A-F]{8}$/);
+        expect(r.body.data.lines).toHaveLength(2);
+        expect(
+            (await request(as({ id: 'new', role: 'RA', churchId: 'c1' })).get(`/payments/${id}/receipt`)).status,
+        ).toBe(200);
+        expect((await request(as(officer)).get(`/payments/${id}/receipt`)).status).toBe(200);
+        expect(
+            (await request(as({ id: 'away', role: 'RA', churchId: 'c2' })).get(`/payments/${id}/receipt`)).status,
+        ).toBe(403);
+        expect(
+            (await request(as({ id: 'cb', role: 'CHURCH_ADMIN', churchId: 'c2' })).get(`/payments/${id}/receipt`))
+                .status,
+        ).toBe(403);
+    });
+    it('an unpaid payment has no receipt, and history lists only paid ones', async () => {
+        await request(as(admin1))
+            .post('/pay')
+            .send({ userIds: ['new'] });
+        const pending = db.tables.online_payments[0].id as string;
+        expect((await request(as(admin1)).get(`/payments/${pending}/receipt`)).status).toBe(404);
+        expect((await request(as(admin1)).get('/payments/mine')).body.data.payments).toHaveLength(0);
+    });
+    it('the members list can show who has paid', async () => {
+        await request(as(officer))
+            .post('/record')
+            .send({ userIds: ['new'] });
+        const res = await request(as(admin1)).get('/fee-status').query({ ids: 'new,si,away' });
+        expect(res.body.data.statuses).toEqual({ new: 'PAID', si: 'UNPAID' }); // another church's member is left out
+    });
+    it('the exam list says the fee is paid', async () => {
+        await request(as(officer))
+            .post('/record')
+            .send({ userIds: ['new'] });
+        db.tables.exams.push({
+            id: 'e1',
+            title: 'Intern exam',
+            status: 'PUBLISHED',
+            rankId: 'r1',
+            ranks: { level: 1 },
+            questionCount: 1,
+        });
+        const res = await request(as({ id: 'new', role: 'RA', churchId: 'c1', rankId: null })).get('/published');
+        expect(res.body.data.exams[0].access).toMatchObject({ ok: true, feePaid: true, amount: 2000 });
     });
 });
