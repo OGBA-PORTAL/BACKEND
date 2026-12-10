@@ -1,3 +1,4 @@
+import { FIELD_TYPES } from '../domain/programmeForm.js';
 import { z } from 'zod';
 import { HIKING_MAX, LTC_MAX } from '../domain/grading.js';
 
@@ -54,7 +55,33 @@ export const registerMembersBody = z.object({
 export const selfRegisterBody = z.object({ firstName: name, lastName: name, password });
 
 const isoDate = z.string().datetime({ offset: true }).nullish();
-export const programmeTypes = ['LTC', 'CAMP', 'HIKING', 'CONVENTION', 'LOVE_FEAST', 'OTHER'] as const;
+export const programmeTypes = [
+    'RA_WEEK',
+    'PARADE_COMPETITION',
+    'ASVC',
+    'CONFERENCE_IN_SESSION',
+    'CONFERENCE_CAMP',
+    'CONVENTION_IN_SESSION',
+    'LEADERSHIP_TRAINING_CONFERENCE',
+    'OTHER',
+] as const;
+const formField = z
+    .object({
+        id: z.string().regex(/^[a-z0-9_]{1,40}$/, 'Invalid field id'),
+        label: z.string().trim().min(1).max(100),
+        type: z.enum(FIELD_TYPES),
+        required: z.boolean().default(false),
+        help: z.string().trim().max(200).nullish(),
+        options: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+    })
+    .refine((f) => f.type !== 'CHOICE' || (f.options?.length ?? 0) >= 2, {
+        message: 'A choice question needs at least 2 options',
+        path: ['options'],
+    });
+const formFields = z
+    .array(formField)
+    .max(20, 'At most 20 questions')
+    .refine((fs) => new Set(fs.map((f) => f.id)).size === fs.length, { message: 'Question ids must be unique' });
 const programmeFields = z.object({
     title: z.string().trim().min(2).max(120),
     type: z.enum(programmeTypes),
@@ -67,18 +94,30 @@ const programmeFields = z.object({
     capacity: z.number().int().positive().max(100000).nullish(),
     fee: z.number().min(0).max(100_000_000).nullish(),
     isJoint: z.boolean(),
+    formFields,
     status: z.enum(['DRAFT', 'PUBLISHED', 'CLOSED', 'CANCELLED']),
 });
 const datesInOrder = (d: { startsAt?: string | null; endsAt?: string | null }) =>
     !d.startsAt || !d.endsAt || new Date(d.endsAt) >= new Date(d.startsAt);
 export const createProgrammeBody = programmeFields
-    .partial({ type: true, isJoint: true, status: true })
+    .partial({ type: true, isJoint: true, status: true, formFields: true })
     .refine(datesInOrder, { message: 'The end must not be before the start', path: ['endsAt'] });
 export const updateProgrammeBody = programmeFields
     .partial()
     .refine(datesInOrder, { message: 'The end must not be before the start', path: ['endsAt'] });
 export const programmeMemberParams = z.object({ id, userId: id });
-export const registerProgrammeBody = z.object({ userIds: z.array(id).min(1).max(300).optional() });
+const responsesShape = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]));
+/** Self: `responses`. Several members with the same answers: `userIds` + `responses`. Different answers each: `entries`. */
+export const registerProgrammeBody = z.object({
+    userIds: z.array(id).min(1).max(300).optional(),
+    responses: responsesShape.optional(),
+    entries: z
+        .array(z.object({ userId: id, responses: responsesShape }))
+        .min(1)
+        .max(300)
+        .optional(),
+});
+export const updateResponsesBody = z.object({ responses: responsesShape });
 export const recordPaymentBody = z.object({
     amount: z.number().positive().max(100_000_000),
     note: z.string().trim().max(200).nullish(),

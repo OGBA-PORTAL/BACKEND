@@ -8,6 +8,7 @@ import {
     registrationBlock,
     tallyByChurch,
 } from '../domain/programmes.js';
+import { FormField, validateResponses } from '../domain/programmeForm.js';
 import { isAssociationLevel } from '../domain/roles.js';
 import { AppError } from '../utils/AppError.js';
 import { catchAsync } from '../utils/catchAsync.js';
@@ -20,6 +21,7 @@ interface ProgrammeRow {
     capacity: number | null;
     fee: number | null;
     registrationDeadline: string | null;
+    formFields: FormField[];
     [key: string]: unknown;
 }
 interface RegistrationRow {
@@ -79,7 +81,7 @@ export const listProgrammes = catchAsync(async (req: Request, res: Response) => 
         ids.length
             ? supabase
                   .from('programme_registrations')
-                  .select('programmeId, userId, paymentStatus, checkedInAt')
+                  .select('programmeId, userId, paymentStatus, checkedInAt, responses')
                   .in('programmeId', ids)
             : { data: [] },
         ids.length ? supabase.from('programme_guests').select('programmeId').in('programmeId', ids) : { data: [] },
@@ -90,7 +92,9 @@ export const listProgrammes = catchAsync(async (req: Request, res: Response) => 
             ...p,
             registeredCount: (regs ?? []).filter((r) => r.programmeId === p.id).length,
             guestCount: (guests ?? []).filter((g) => g.programmeId === p.id).length,
-            myRegistration: mine ? { paymentStatus: mine.paymentStatus, checkedIn: !!mine.checkedInAt } : null,
+            myRegistration: mine
+                ? { paymentStatus: mine.paymentStatus, checkedIn: !!mine.checkedInAt, responses: mine.responses ?? {} }
+                : null,
         };
     });
     res.json({ status: 'success', results: list.length, data: { programmes: list } });
@@ -173,7 +177,15 @@ export const registerForProgramme = catchAsync(async (req: Request, res: Respons
     const p = await getProgramme(String(req.params.id));
     if (!canSee(req, p)) throw new AppError('Programme not found', 404);
 
-    const userIds: string[] = [...new Set<string>(req.body.userIds ?? [req.user.id])];
+    // Normalise the three request shapes to one list of { userId, responses }
+    const entries: { userId: string; responses: Record<string, unknown> }[] = req.body.entries
+        ? req.body.entries
+        : (req.body.userIds ?? [req.user.id]).map((userId: string) => ({
+              userId,
+              responses: req.body.responses ?? {},
+          }));
+    const unique = new Map(entries.map((e) => [e.userId, e]));
+    const userIds = [...unique.keys()];
     const others = userIds.filter((id) => id !== req.user.id);
     if (others.length > 0 && req.user.role === 'RA') throw new AppError('You can only register yourself.', 403);
 
@@ -190,8 +202,19 @@ export const registerForProgramme = catchAsync(async (req: Request, res: Respons
     if (fresh.length > 0) {
         const block = registrationBlock(p, already.size, new Date(), fresh.length);
         if (block) throw new AppError(BLOCK_MESSAGES[block], block === 'FULL' ? 409 : 400);
+        const answers = new Map<string, Record<string, unknown>>();
+        for (const userId of fresh) {
+            const checked = validateResponses(p.formFields ?? [], unique.get(userId)!.responses);
+            if (!checked.ok) {
+                const m = members.find((x) => x.id === userId)!;
+                const who = userIds.length > 1 ? `${m.firstName} ${m.lastName}: ` : '';
+                throw new AppError(`${who}${Object.values(checked.errors)[0]}`, 400);
+            }
+            answers.set(userId, checked.clean);
+        }
         const { error } = await supabase.from('programme_registrations').insert(
             fresh.map((userId) => ({
+                responses: answers.get(userId),
                 programmeId: p.id,
                 userId,
                 registeredBy: req.user.id,
@@ -217,6 +240,28 @@ export const registerForProgramme = catchAsync(async (req: Request, res: Respons
             feeDue: isPaid(p) ? p.fee : 0,
         },
     });
+});
+
+/** A member (or their church admin) corrects the answers they gave at registration. */
+export const updateResponses = catchAsync(async (req: Request, res: Response) => {
+    const p = await getProgramme(String(req.params.id));
+    const userId = String(req.params.userId);
+    if (userId !== req.user.id) {
+        if (req.user.role === 'RA') throw new AppError('You can only edit your own registration.', 403);
+        assertChurchScope(req, await loadMembers([userId]));
+    }
+    if (p.status === 'CANCELLED') throw new AppError('This programme has been cancelled.', 400);
+    const { data: reg } = await supabase
+        .from('programme_registrations')
+        .select('id')
+        .eq('programmeId', p.id)
+        .eq('userId', userId)
+        .single();
+    if (!reg) throw new AppError('Registration not found', 404);
+    const checked = validateResponses(p.formFields ?? [], req.body.responses);
+    if (!checked.ok) throw new AppError(Object.values(checked.errors)[0], 400);
+    await supabase.from('programme_registrations').update({ responses: checked.clean }).eq('id', reg.id);
+    res.json({ status: 'success', data: { responses: checked.clean } });
 });
 
 export const unregister = catchAsync(async (req: Request, res: Response) => {

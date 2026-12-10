@@ -30,6 +30,11 @@ router.post(
     validate({ params: v.idParams, body: v.registerProgrammeBody }),
     ctrl.registerForProgramme,
 );
+router.patch(
+    '/:id/registrations/:userId/responses',
+    validate({ params: v.programmeMemberParams, body: v.updateResponsesBody }),
+    ctrl.updateResponses,
+);
 router.delete('/:id/registrations/:userId', validate({ params: v.programmeMemberParams }), ctrl.unregister);
 
 router.get(

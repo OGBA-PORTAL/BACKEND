@@ -22,6 +22,7 @@ const as = (user: Record<string, unknown>) => {
     app.get('/', ctrl.listProgrammes);
     app.post('/', validate({ body: v.createProgrammeBody }), ctrl.createProgramme);
     app.delete('/:id', ctrl.deleteProgramme);
+    app.patch('/:id/registrations/:userId/responses', validate({ body: v.updateResponsesBody }), ctrl.updateResponses);
     app.post('/:id/register', validate({ body: v.registerProgrammeBody }), ctrl.registerForProgramme);
     app.delete('/:id/registrations/:userId', ctrl.unregister);
     app.get('/:id/registrations', ctrl.listRegistrations);
@@ -88,7 +89,7 @@ describe('programme CRUD & visibility', () => {
         expect((await request(as(officer)).post('/').send(bad)).status).toBe(400);
         const ok = await request(as(officer))
             .post('/')
-            .send({ title: 'Love Feast', type: 'LOVE_FEAST', isJoint: true });
+            .send({ title: 'Love Feast', type: 'RA_WEEK', isJoint: true });
         expect(ok.status).toBe(201);
     });
     it('cannot delete a programme that has registrations', async () => {
@@ -230,5 +231,100 @@ describe('payment, check-in, reports', () => {
             ).status,
         ).toBe(201);
         expect(db.tables.programme_guests).toHaveLength(2);
+    });
+});
+
+describe('per-event registration forms', () => {
+    const shirt = { id: 'shirt', label: 'Shirt size', type: 'CHOICE', required: true, options: ['S', 'M', 'L'] };
+    const troop = { id: 'troop', label: 'Troop name', type: 'TEXT', required: false };
+    beforeEach(() => {
+        db.tables.programmes[0].formFields = [shirt, troop];
+    });
+
+    it("requires the event's questions and stores the answers", async () => {
+        expect((await request(as(ada)).post('/p1/register').send({})).status).toBe(400);
+        const ok = await request(as(ada))
+            .post('/p1/register')
+            .send({ responses: { shirt: 'M', troop: ' Lions ', junk: 'x' } });
+        expect(ok.status).toBe(201);
+        expect(db.tables.programme_registrations[0].responses).toEqual({ shirt: 'M', troop: 'Lions' });
+    });
+    it('rejects an answer that is not one of the options', async () => {
+        const res = await request(as(ada))
+            .post('/p1/register')
+            .send({ responses: { shirt: 'XXL' } });
+        expect(res.status).toBe(400);
+        expect(res.body.message).toContain('Shirt size');
+    });
+    it('a church admin can register members with different answers each, and a bad row names the member', async () => {
+        const res = await request(as(admin1))
+            .post('/p1/register')
+            .send({
+                entries: [
+                    { userId: 'u1', responses: { shirt: 'S' } },
+                    { userId: 'u2', responses: { shirt: 'L', troop: 'Eagles' } },
+                ],
+            });
+        expect(res.status).toBe(201);
+        expect(db.tables.programme_registrations.map((r) => r.responses.shirt)).toEqual(['S', 'L']);
+        db.tables.programme_registrations.length = 0;
+        const bad = await request(as(admin1))
+            .post('/p1/register')
+            .send({
+                entries: [
+                    { userId: 'u1', responses: { shirt: 'S' } },
+                    { userId: 'u2', responses: {} },
+                ],
+            });
+        expect(bad.status).toBe(400);
+        expect(bad.body.message).toContain('u2');
+        expect(db.tables.programme_registrations).toHaveLength(0); // all or nothing
+    });
+    it('answers can be corrected later, by the member or their church admin only', async () => {
+        await request(as(ada))
+            .post('/p1/register')
+            .send({ responses: { shirt: 'S' } });
+        expect(
+            (
+                await request(as(ada))
+                    .patch('/p1/registrations/u1/responses')
+                    .send({ responses: { shirt: 'L' } })
+            ).status,
+        ).toBe(200);
+        expect(db.tables.programme_registrations[0].responses.shirt).toBe('L');
+        expect(
+            (
+                await request(as({ id: 'u2', role: 'RA', churchId: 'c1' }))
+                    .patch('/p1/registrations/u1/responses')
+                    .send({ responses: { shirt: 'M' } })
+            ).status,
+        ).toBe(403);
+        expect(
+            (
+                await request(as({ id: 'cb', role: 'CHURCH_ADMIN', churchId: 'c2' }))
+                    .patch('/p1/registrations/u1/responses')
+                    .send({ responses: { shirt: 'M' } })
+            ).status,
+        ).toBe(403);
+        expect((await request(as(ada)).patch('/p1/registrations/u1/responses').send({ responses: {} })).status).toBe(
+            400,
+        );
+    });
+    it('only association-level can define the questions; they are validated', async () => {
+        const bad = await request(as(officer))
+            .post('/')
+            .send({
+                title: 'Quiz',
+                formFields: [{ id: 'x', label: 'Pick', type: 'CHOICE', required: true, options: ['only one'] }],
+            });
+        expect(bad.status).toBe(400);
+        const dup = await request(as(officer))
+            .post('/')
+            .send({ title: 'Quiz', formFields: [troop, troop] });
+        expect(dup.status).toBe(400);
+        const ok = await request(as(officer))
+            .post('/')
+            .send({ title: 'Quiz', type: 'PARADE_COMPETITION', formFields: [troop] });
+        expect(ok.status).toBe(201);
     });
 });
