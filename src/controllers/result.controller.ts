@@ -344,7 +344,8 @@ export const updateAssessment = catchAsync(async (req: Request, res: Response, n
             ltcScore: cleanLtc, 
             hikingScore: cleanHiking, 
             score: finalScore,
-            passed 
+            passed,
+            assessedAt: new Date().toISOString()
         })
         .eq('id', id)
         .select(`*, exams:examId(title)`)
@@ -416,7 +417,8 @@ export const bulkUpdateAssessments = catchAsync(async (req: Request, res: Respon
                 ltcScore: cleanLtc,
                 hikingScore: cleanHiking,
                 score: finalScore,
-                passed
+                passed,
+                assessedAt: new Date().toISOString()
             })
             .eq('id', id)
             .select()

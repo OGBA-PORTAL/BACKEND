@@ -35,10 +35,10 @@ beforeEach(() => {
     db = createFakeSupabase({
         questions: [{ id: 'q1', text: 'Q', options: ['a', 'b'], correctOption: 1, points: 1 }],
         exam_attempts: [
-            attempt({ id: 'pass', userId: 'u1', examId: 'e1', passed: true, exams: released, users: { firstName: 'A', lastName: 'B', raNumber: 'R1', churchId: 'c1' } }),
-            attempt({ id: 'pending', userId: 'u1', examId: 'e1', passed: null, exams: released, users: { firstName: 'C', lastName: 'D', raNumber: 'R2', churchId: 'c1' } }),
-            attempt({ id: 'hidden', userId: 'u1', examId: 'e2', passed: true, exams: unreleased, users: { firstName: 'E', lastName: 'F', raNumber: 'R3', churchId: 'c1' } }),
-            attempt({ id: 'other-church', userId: 'u9', examId: 'e1', passed: true, exams: released, users: { firstName: 'G', lastName: 'H', raNumber: 'R4', churchId: 'c2' } }),
+            attempt({ id: 'pass', userId: 'u1', examId: 'e1', passed: true, assessedAt: '2026-12-02T09:00:00Z', exams: released, users: { firstName: 'A', lastName: 'B', raNumber: 'R1', churchId: 'c1' } }),
+            attempt({ id: 'pending', userId: 'u1', examId: 'e1', passed: false, assessedAt: null, exams: released, users: { firstName: 'C', lastName: 'D', raNumber: 'R2', churchId: 'c1' } }),
+            attempt({ id: 'hidden', userId: 'u1', examId: 'e2', passed: true, assessedAt: '2026-12-02T09:00:00Z', exams: unreleased, users: { firstName: 'E', lastName: 'F', raNumber: 'R3', churchId: 'c1' } }),
+            attempt({ id: 'other-church', userId: 'u9', examId: 'e1', passed: true, assessedAt: '2026-12-02T09:00:00Z', exams: released, users: { firstName: 'G', lastName: 'H', raNumber: 'R4', churchId: 'c2' } }),
         ],
         audit_logs: [],
     });

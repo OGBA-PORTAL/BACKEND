@@ -1,21 +1,21 @@
 /**
  * What each audience may see of an exam attempt, and the single definition of its outcome.
  *
- * An attempt is only PASSED/FAILED once an admin has entered LTC & Hiking scores (`passed` is written then).
- * Until then it is PENDING_ASSESSMENT — never "Failed".
+ * An attempt is only PASSED/FAILED once an admin has entered LTC & Hiking scores, which stamps `assessedAt`.
+ * Until then it is PENDING_ASSESSMENT — never "Failed". (`passed` can't tell the two apart: the column defaults to false.)
  */
 export type Outcome = 'IN_PROGRESS' | 'PENDING_ASSESSMENT' | 'PASSED' | 'FAILED';
 
 interface AttemptLike {
     status?: string | null;
     passed?: boolean | null;
+    assessedAt?: string | null;
 }
 
 export function resultOutcome(attempt: AttemptLike): Outcome {
     if (attempt.status !== 'SUBMITTED') return 'IN_PROGRESS';
-    if (attempt.passed === true) return 'PASSED';
-    if (attempt.passed === false) return 'FAILED';
-    return 'PENDING_ASSESSMENT';
+    if (!attempt.assessedAt) return 'PENDING_ASSESSMENT';
+    return attempt.passed ? 'PASSED' : 'FAILED';
 }
 
 const OUTCOME_LABEL: Record<Outcome, string> = {
