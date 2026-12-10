@@ -7,7 +7,7 @@ import { createFakeSupabase, FakeDb } from './helpers/fakeSupabase.js';
 import { testUser } from './helpers/testUser.js';
 
 let db: FakeDb;
-vi.mock('../src/config/supabase.js', () => ({ supabase: { from: (t: string) => db.from(t) } }));
+vi.mock('../src/config/supabase.js', () => ({ supabase: { from: (t: string) => db.from(t), rpc: (n: string, a: Record<string, string>) => db.rpc(n, a) } }));
 
 const { signup } = await import('../src/controllers/auth.controller.js');
 const { changeMyPassword, forceResetPassword } = await import('../src/controllers/user.controller.js');

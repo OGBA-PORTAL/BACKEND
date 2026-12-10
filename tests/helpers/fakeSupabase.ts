@@ -18,6 +18,25 @@ export class FakeDb {
         if (!this.tables[table]) this.tables[table] = [];
         return new Query(this, table);
     }
+    /** Mirrors the Postgres function from migration 0003 (atomic per-church, per-year counter). */
+    async rpc(name: string, args: Record<string, string>) {
+        if (name !== 'next_ra_number') return { data: null, error: { code: 'PGRST202', message: `Unknown function ${name}` } };
+        const church = (this.tables.churches ?? []).find((c) => c.id === args.p_church);
+        if (!church) return { data: null, error: { code: 'P0002', message: 'Unknown church' } };
+        const year = new Date().getFullYear();
+        const prefix = `RA/OGBA/${church.code}/${year}/`;
+        const counters = (this.tables.ra_counters ??= []);
+        let row = counters.find((c) => c.churchId === church.id && c.year === year);
+        if (!row) {
+            const seed = (this.tables.users ?? [])
+                .filter((u) => String(u.raNumber ?? '').startsWith(prefix) && /\/\d+$/.test(u.raNumber))
+                .reduce((m, u) => Math.max(m, parseInt(u.raNumber.split('/').pop(), 10)), 0);
+            row = { churchId: church.id, year, last: seed };
+            counters.push(row);
+        }
+        row.last += 1;
+        return { data: prefix + String(row.last).padStart(4, '0'), error: null };
+    }
     nextId() {
         return `id-${++this.seq}`;
     }
