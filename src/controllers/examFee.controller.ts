@@ -2,7 +2,14 @@ import { Request, Response } from 'express';
 import { supabase } from '../config/supabase.js';
 import { ratesProblem } from '../domain/examFees.js';
 import { isAssociationLevel } from '../domain/roles.js';
-import { listFees, loadRates, recordExamFees, startExamFeePayment, updateRate } from '../services/examFee.service.js';
+import {
+    feeStatuses,
+    listFees,
+    loadRates,
+    recordExamFees,
+    startExamFeePayment,
+    updateRate,
+} from '../services/examFee.service.js';
 import { AppError } from '../utils/AppError.js';
 import { catchAsync } from '../utils/catchAsync.js';
 
@@ -16,6 +23,15 @@ export const list = catchAsync(async (req: Request, res: Response) => {
         churchId: q.churchId,
     });
     res.json({ status: 'success', data });
+});
+
+/** GET /exam-fees/status?ids=a,b — paid/unpaid tag for the members on screen. */
+export const statuses = catchAsync(async (req: Request, res: Response) => {
+    const ids = String(req.query.ids ?? '')
+        .split(',')
+        .filter(Boolean)
+        .slice(0, 100);
+    res.json({ status: 'success', data: { statuses: await feeStatuses(req.user, ids) } });
 });
 
 /** POST /exam-fees/pay — one checkout for the chosen members. */

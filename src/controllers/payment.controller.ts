@@ -3,6 +3,7 @@ import { supabase } from '../config/supabase.js';
 import { OnlinePurpose } from '../domain/onlinePayment.js';
 import { verifyWebhook } from '../services/bachs.service.js';
 import { handleEvent, paymentStatus, startPayment } from '../services/onlinePayment.service.js';
+import { listMyPayments, receiptFor } from '../services/receipt.service.js';
 import { catchAsync } from '../utils/catchAsync.js';
 
 /** POST /payments/{dues|registrations|teams}/:id — start paying what is owed; returns the Bachs checkout address. */
@@ -16,6 +17,16 @@ export const startFor = (purpose: OnlinePurpose) =>
 export const getStatus = catchAsync(async (req: Request, res: Response) => {
     const data = await paymentStatus(req, String(req.query.checkoutId));
     res.json({ status: 'success', data });
+});
+
+/** GET /payments/mine — paid payments I made (or, for a church admin, my church's), newest first. */
+export const listMine = catchAsync(async (req: Request, res: Response) => {
+    res.json({ status: 'success', data: { payments: await listMyPayments(req.user) } });
+});
+
+/** GET /payments/:id/receipt — everything the printed receipt shows. */
+export const getReceipt = catchAsync(async (req: Request, res: Response) => {
+    res.json({ status: 'success', data: await receiptFor(req.user, String(req.params.id)) });
 });
 
 /** GET /payments/review — payments where money arrived but could not be applied automatically (association only). */

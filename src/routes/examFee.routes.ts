@@ -14,6 +14,7 @@ router.get(
     validate({ query: v.examFeesQuery }),
     ctrl.list,
 );
+router.get('/status', auth.restrictTo('CHURCH_ADMIN', 'SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), ctrl.statuses);
 router.post('/pay', validate({ body: v.examFeeUsersBody }), ctrl.pay);
 router.post(
     '/record',
