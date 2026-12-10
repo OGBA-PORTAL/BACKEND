@@ -28,6 +28,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
     private payload: Row | Row[] | null = null;
     private orderBy: { col: string; asc: boolean } | null = null;
     private max: number | null = null;
+    private offset = 0;
     private mode: 'many' | 'single' | 'maybe' = 'many';
     private head = false;
     private wantCount = false;
@@ -83,6 +84,22 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
         this.filters.push((r) => (get(r, col) as number | string) <= val);
         return this;
     }
+    /** Supports `col.ilike.%text%` terms joined by commas (what buildSearchFilter produces). */
+    or(expr: string) {
+        const terms = expr.split(',').map((t) => {
+            const [col, op, ...rest] = t.split('.');
+            return { col, op, pattern: rest.join('.') };
+        });
+        this.filters.push((r) =>
+            terms.some(({ col, pattern }) => new RegExp(pattern.replace(/%/g, '.*'), 'i').test(String(get(r, col) ?? ''))),
+        );
+        return this;
+    }
+    range(from: number, to: number) {
+        this.offset = from;
+        this.max = to - from + 1;
+        return this;
+    }
     order(col: string, opts?: { ascending?: boolean }) {
         this.orderBy = { col, asc: opts?.ascending !== false };
         return this;
@@ -123,7 +140,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown; count?: numb
             }
         }
         const count = result.length;
-        if (this.max !== null) result = result.slice(0, this.max);
+        if (this.max !== null) result = result.slice(this.offset, this.offset + this.max);
         if (this.head) return { data: null, error: null, count };
 
         const out = (v: unknown) => ({ data: v, error: null, count: this.wantCount ? count : null });

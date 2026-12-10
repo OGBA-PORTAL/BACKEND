@@ -16,7 +16,7 @@ router.patch('/me/password', validate({ body: v.changePasswordBody }), userContr
 
 // --- Admin: list & manage users ---
 // --- Admin: list & manage users ---
-router.get('/', authMiddleware.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER', 'CHURCH_ADMIN'), userController.getAllUsers);
+router.get('/', authMiddleware.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER', 'CHURCH_ADMIN'), validate({ query: v.listUsersQuery }), userController.getAllUsers);
 router.patch('/bulk-status', authMiddleware.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER', 'CHURCH_ADMIN'), validate({ body: v.bulkStatusBody }), userController.bulkUpdateStatus);
 router.patch('/:id/status', authMiddleware.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER', 'CHURCH_ADMIN'), validate({ params: v.idParams, body: v.statusBody }), userController.updateUserStatus);
 router.delete('/:id', authMiddleware.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), userController.deleteUser);

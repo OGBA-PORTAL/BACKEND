@@ -1,3 +1,5 @@
+import { buildSearchFilter } from '../utils/search.js';
+import { logger } from '../lib/logger.js';
 import { startSession } from '../services/token.service.js';
 import { canAdministerUser, canAssignRole, canManageUser, rolesBelow } from '../domain/roles.js';
 import { Request, Response, NextFunction } from 'express';
@@ -7,6 +9,9 @@ import { AppError } from '../utils/AppError.js';
 import bcrypt from 'bcrypt';
 import { NotificationService } from '../services/notification.service.js';
 import { logAudit } from '../utils/auditLogger.js';
+
+/** Safety cap for callers that don't paginate yet. */
+const MAX_UNPAGINATED_USERS = 5000;
 
 // GET /users/me
 export const getMe = (req: Request, res: Response) => {
@@ -70,15 +75,27 @@ export const changeMyPassword = catchAsync(async (req: Request, res: Response, n
 
 // GET /users — Admin: list all users (Scoped by Role)
 export const getAllUsers = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
+    // Optional server-side filtering + pagination. Without `page` the full (capped) list is returned, as before.
+    const { page, pageSize = 50, search, churchId, role, status } = req.query as Record<string, string | undefined>;
+    const paginate = page !== undefined;
+    const pageNum = Number(page);
+    const size = Number(pageSize);
+
     let query = supabase
         .from('users')
         .select(`
             id, raNumber, firstName, lastName, role, status, churchId, rankId, createdAt,
             churches (id, name, code),
             ranks (id, name, level)
-        `)
-        .limit(10000)
+        `, { count: 'exact' })
         .order('createdAt', { ascending: false });
+
+    const searchFilter = buildSearchFilter(search, ['firstName', 'lastName', 'raNumber']);
+    if (searchFilter) query = query.or(searchFilter);
+    if (churchId) query = query.eq('churchId', churchId);
+    if (role) query = query.eq('role', role);
+    if (status) query = query.eq('status', status);
+    query = paginate ? query.range((pageNum - 1) * size, pageNum * size - 1) : query.limit(MAX_UNPAGINATED_USERS);
 
     // 1. Church Admin: Strict Local Scope
     if (req.user.role === 'CHURCH_ADMIN') {
@@ -95,16 +112,17 @@ export const getAllUsers = catchAsync(async (req: Request, res: Response, next: 
 
     // 3. System Admin: Global Scope (Sees everyone)
 
-    const { data: users, error } = await query;
+    const { data: users, error, count } = await query;
 
     if (error) {
-        console.error('Error fetching users:', error);
+        logger.error({ err: error }, 'Error fetching users');
         return next(new AppError(error.message, 500));
     }
 
     res.status(200).json({
         status: 'success',
         results: users.length,
+        ...(paginate && { meta: { total: count ?? users.length, page: pageNum, pageSize: size } }),
         data: { users },
     });
 });

@@ -37,6 +37,15 @@ export const roleBody = z.object({ role: z.enum(['RA', 'CHURCH_ADMIN', 'ASSOCIAT
 export const adminEditBody = z.object({ firstName: name.optional(), lastName: name.optional(), rankId: optionalId });
 export const forcePasswordBody = z.object({ newPassword: password });
 
+export const listUsersQuery = z.object({
+    page: z.coerce.number().int().min(1).optional(),
+    pageSize: z.coerce.number().int().min(1).max(200).optional(),
+    search: z.string().trim().max(60).optional(),
+    churchId: z.string().trim().min(1).optional(),
+    role: z.enum(['RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN']).optional(),
+    status: z.enum(['PENDING_ACTIVATION', 'ACTIVE', 'SUSPENDED']).optional(),
+});
+
 // ---------- churches ----------
 export const createChurchBody = z.object({
     name: z.string().trim().min(2).max(100),
