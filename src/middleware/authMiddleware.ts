@@ -4,6 +4,7 @@ import { AppError } from '../utils/AppError.js';
 import { catchAsync } from '../utils/catchAsync.js';
 import { env } from '../config/env.js';
 import { supabase } from '../config/supabase.js';
+import type { AuthUser } from '../types/auth.js';
 
 export const protect = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     // 1) Getting token and check of it's there
@@ -24,7 +25,7 @@ export const protect = catchAsync(async (req: Request, res: Response, next: Next
     // 3) Check if user still exists
     const { data: currentUser, error } = await supabase
         .from('users')
-        .select('*, churches(name, code), ranks(name, level)')
+        .select('id, raNumber, firstName, lastName, role, status, churchId, rankId, passwordChangedAt, churches(name, code), ranks(name, level)')
         .eq('id', decoded.id)
         .single();
 
@@ -50,7 +51,8 @@ export const protect = catchAsync(async (req: Request, res: Response, next: Next
     }
 
     // GRANT ACCESS TO PROTECTED ROUTE
-    req.user = currentUser;
+    // PostgREST returns many-to-one joins (churches, ranks) as objects; supabase-js's untyped inference says arrays.
+    req.user = currentUser as unknown as AuthUser;
     next();
 });
 

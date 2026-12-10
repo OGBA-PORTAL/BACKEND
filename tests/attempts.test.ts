@@ -2,6 +2,7 @@ import express from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeSupabase, FakeDb } from './helpers/fakeSupabase.js';
+import { testUser } from './helpers/testUser.js';
 
 let db: FakeDb;
 vi.mock('../src/config/supabase.js', () => ({ supabase: { from: (t: string) => db.from(t) } }));
@@ -15,7 +16,7 @@ function appAs(userId: string) {
     const app = express();
     app.use(express.json());
     app.use((req, _res, next) => {
-        req.user = { id: userId, role: 'RA' };
+        req.user = testUser({ id: userId, role: 'RA' });
         next();
     });
     app.patch('/save', saveProgress);

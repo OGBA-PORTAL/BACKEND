@@ -1,7 +1,10 @@
+import type { AuthUser } from './auth.js';
+
 declare global {
     namespace Express {
         interface Request {
-            user?: any; // Replaced by a concrete AuthUser type in the foundation refactor (1B)
+            /** Set by `protect`. Handlers behind `protect` can rely on it. */
+            user: AuthUser;
         }
     }
 }

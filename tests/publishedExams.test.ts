@@ -2,6 +2,7 @@ import express from 'express';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeSupabase, FakeDb } from './helpers/fakeSupabase.js';
+import { testUser } from './helpers/testUser.js';
 
 let db: FakeDb;
 vi.mock('../src/config/supabase.js', () => ({ supabase: { from: (t: string) => db.from(t) } }));
@@ -22,7 +23,7 @@ beforeEach(() => {
 const asMember = (rankLevel: number | undefined) => {
     const app = express();
     app.use((req, _res, next) => {
-        req.user = { id: 'u', role: 'RA', ranks: rankLevel === undefined ? null : { level: rankLevel } };
+        req.user = testUser({ id: 'u', role: 'RA', ranks: rankLevel === undefined ? null : { name: 'Rank', level: rankLevel } });
         next();
     });
     app.get('/published', getPublishedExams);

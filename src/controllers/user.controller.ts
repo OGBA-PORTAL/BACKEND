@@ -10,7 +10,6 @@ import { logAudit } from '../utils/auditLogger.js';
 
 // GET /users/me
 export const getMe = (req: Request, res: Response) => {
-    req.user.password = undefined;
     res.status(200).json({
         status: 'success',
         data: { user: req.user },
