@@ -38,4 +38,11 @@ describe('validation schemas', () => {
         expect(() => s.batchQuestionsBody.parse({ questions: [] })).toThrow();
         expect(() => s.batchQuestionsBody.parse({ questions: [{ ...q, correctAnswer: 'E' }] })).toThrow();
     });
+    it('a question may have three options, but then D cannot be the answer', () => {
+        const three = { text: 'Q?', options: { A: 'a', B: 'b', C: 'c', D: '' }, correctAnswer: 'C' };
+        expect(s.questionBody.parse(three).options.D).toBeUndefined();
+        expect(s.questionBody.parse({ ...three, options: { A: 'a', B: 'b', C: 'c' } }).correctAnswer).toBe('C');
+        expect(() => s.questionBody.parse({ ...three, correctAnswer: 'D' })).toThrow(/option D is empty/);
+        expect(() => s.questionBody.parse({ ...three, options: { A: 'a', B: 'b', C: '', D: '' } })).toThrow();
+    });
 });

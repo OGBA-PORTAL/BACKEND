@@ -25,7 +25,7 @@ export const addQuestion = catchAsync(async (req: Request, res: Response, next: 
 
     // Convert options object {A: "...", B: "..."} to array ["...", "..."]
     // Ensure order A, B, C, D
-    const optionsArray = [options.A, options.B, options.C, options.D];
+    const optionsArray = [options.A, options.B, options.C, options.D].filter(Boolean); // three or four options
 
     const { data: question, error } = await supabase
         .from('questions')
@@ -58,7 +58,7 @@ export const batchAddQuestions = catchAsync(async (req: Request, res: Response, 
     const optionMap: { [key: string]: number } = { A: 0, B: 1, C: 2, D: 3 };
 
     const toInsert = (questions as QuestionInput[]).map((q) => {
-        const optionsArray = [q.options.A, q.options.B, q.options.C, q.options.D];
+        const optionsArray = [q.options.A, q.options.B, q.options.C, q.options.D].filter(Boolean);
         const correctIndex = optionMap[q.correctAnswer];
         return {
             examId,
