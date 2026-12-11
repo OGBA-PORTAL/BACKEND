@@ -4,6 +4,7 @@ import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
 import { catchAsync } from '../utils/catchAsync.js';
 import { AppError } from '../utils/AppError.js';
+import { logAudit } from '../utils/auditLogger.js';
 
 // 1. Add Question to Exam
 // Frontend sends: { text, options: {A,B,C,D}, correctAnswer: 'A'|'B'|'C'|'D', marks }
@@ -99,11 +100,41 @@ export const getExamQuestions = catchAsync(async (req: Request, res: Response, n
 
 // 3. Delete Question
 export const deleteQuestion = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-    const { id } = req.params;
+    const { id, examId } = req.params;
 
-    const { error } = await supabase.from('questions').delete().eq('id', id);
+    // Only a question of the exam in the URL (that is the exam the caller was checked against)
+    const { error } = await supabase.from('questions').delete().eq('id', id).eq('examId', examId);
 
     if (error) return next(new AppError(error.message, 500));
 
     res.status(204).json({ status: 'success', data: null });
+});
+
+// Remove every question of an exam so a new set can be uploaded. Refused once anyone has sat the exam: their
+// answers point at these questions and their results would stop making sense.
+export const clearQuestions = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
+    const examId = String(req.params.examId);
+    const { count: attempts } = await supabase
+        .from('exam_attempts')
+        .select('*', { count: 'exact', head: true })
+        .eq('examId', examId);
+    if (attempts && attempts > 0) {
+        return next(
+            new AppError(
+                `${attempts} candidate${attempts === 1 ? ' has' : 's have'} already sat this exam, so its questions cannot be removed. Create a new exam for the new questions instead.`,
+                409,
+            ),
+        );
+    }
+    const { data: removed, error } = await supabase.from('questions').delete().eq('examId', examId).select('id');
+    if (error) return next(new AppError(error.message, 500));
+    await logAudit({
+        userId: req.user.id,
+        action: 'CLEAR_QUESTIONS',
+        resource: 'exams',
+        resourceId: examId,
+        details: { removed: removed?.length ?? 0 },
+        req,
+    });
+    res.json({ status: 'success', data: { removed: removed?.length ?? 0 } });
 });

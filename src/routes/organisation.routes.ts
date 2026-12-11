@@ -17,6 +17,7 @@ router.get('/mine', restrictTo('ORG_ADMIN'), invites.mine);
 router.get('/earnings', restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), ctrl.earnings);
 const orgStaff = [restrictTo('SYSTEM_ADMIN', 'ORG_ADMIN'), requireOrgAdmin('id')];
 router.get('/:id/money', ...orgStaff, validate({ params: v.idParams }), ctrl.moneyOf);
+router.delete('/:id', restrictTo('SYSTEM_ADMIN'), validate({ params: v.idParams }), ctrl.remove);
 router.post(
     '/:id/payouts',
     restrictTo('SYSTEM_ADMIN'),
