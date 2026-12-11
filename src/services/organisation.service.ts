@@ -4,6 +4,7 @@ import { supabase } from '../config/supabase.js';
 import { generateTempPassword } from '../domain/passwords.js';
 import { AppError } from '../utils/AppError.js';
 import { logAudit } from '../utils/auditLogger.js';
+import { orgMoney } from './orgExam.service.js';
 
 const BCRYPT_COST = 12;
 
@@ -23,8 +24,10 @@ export async function listOrganisations() {
     const { data: orgs } = await supabase.from('organisations').select('*').order('name', { ascending: true });
     const { data: members } = await supabase.from('organisation_members').select('organisationId, memberRole');
     const { data: exams } = await supabase.from('exams').select('organisationId');
-    return ((orgs ?? []) as OrganisationRow[]).map((o) => ({
+    const money = await Promise.all(((orgs ?? []) as OrganisationRow[]).map((o) => orgMoney(o.id)));
+    return ((orgs ?? []) as OrganisationRow[]).map((o, i) => ({
         ...o,
+        money: money[i],
         feePerHead: Number(o.feePerHead),
         admins: (members ?? []).filter((m) => m.organisationId === o.id && m.memberRole === 'ADMIN').length,
         participants: (members ?? []).filter((m) => m.organisationId === o.id && m.memberRole === 'PARTICIPANT').length,

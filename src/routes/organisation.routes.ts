@@ -14,7 +14,15 @@ router.get('/', restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), ctrl.list);
 
 // An organisation's own admins (and the system admin) run its invite link and its candidates.
 router.get('/mine', restrictTo('ORG_ADMIN'), invites.mine);
+router.get('/earnings', restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), ctrl.earnings);
 const orgStaff = [restrictTo('SYSTEM_ADMIN', 'ORG_ADMIN'), requireOrgAdmin('id')];
+router.get('/:id/money', ...orgStaff, validate({ params: v.idParams }), ctrl.moneyOf);
+router.post(
+    '/:id/payouts',
+    restrictTo('SYSTEM_ADMIN'),
+    validate({ params: v.idParams, body: v.payoutBody }),
+    ctrl.payout,
+);
 router.get('/:id/invite', ...orgStaff, validate({ params: v.idParams }), invites.getInvite);
 router.post('/:id/invite', ...orgStaff, validate({ params: v.idParams }), invites.rotateInvite);
 router.delete('/:id/invite', ...orgStaff, validate({ params: v.idParams }), invites.revokeInvite);

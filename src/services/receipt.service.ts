@@ -5,7 +5,7 @@ import { AppError } from '../utils/AppError.js';
 
 interface PayRow {
     id: string;
-    purpose: 'DUES' | 'REGISTRATION' | 'TEAM' | 'EXAM_FEES';
+    purpose: 'DUES' | 'REGISTRATION' | 'TEAM' | 'EXAM_FEES' | 'ORG_EXAM';
     targetId: string;
     churchId: string | null;
     payerId: string | null;
@@ -22,6 +22,7 @@ const PURPOSE_NAME = {
     REGISTRATION: 'Programme fee',
     TEAM: 'Team fee',
     EXAM_FEES: 'Exam fees',
+    ORG_EXAM: 'Exam fee',
 } as const;
 
 const forbid = () => new AppError('You cannot see this payment.', 403);
@@ -74,6 +75,25 @@ export async function receiptFor(user: AuthUser, id: string) {
                 amount: Number(f.amount),
             };
         });
+    } else if (pay.purpose === 'ORG_EXAM') {
+        const { data: entry } = await supabase
+            .from('exam_entries')
+            .select('examId, userId')
+            .eq('id', pay.targetId)
+            .maybeSingle();
+        memberIds = entry ? [entry.userId] : [];
+        const { data: ex } = entry
+            ? await supabase.from('exams').select('title, organisationId').eq('id', entry.examId).maybeSingle()
+            : { data: null };
+        const { data: org } = ex?.organisationId
+            ? await supabase.from('organisations').select('name').eq('id', ex.organisationId).maybeSingle()
+            : { data: null };
+        lines = [
+            {
+                description: `${ex?.title ?? 'Exam'} — exam fee${org ? `, ${org.name}` : ''}`,
+                amount: Number(pay.amount),
+            },
+        ];
     } else if (pay.purpose === 'DUES') {
         const { data: row } = await supabase
             .from('church_dues')

@@ -317,3 +317,8 @@ export const orgAdminBody = z.object({
 });
 export const orgInviteTokenParams = z.object({ token: z.string().trim().min(10).max(100) });
 export const orgParticipantParams = z.object({ id, userId: id });
+export const payoutBody = z.object({
+    amount: z.coerce.number().positive().max(1_000_000_000),
+    reference: z.string().trim().min(2).max(100),
+    note: z.string().trim().max(300).nullish(),
+});
