@@ -334,3 +334,18 @@ export const payoutBody = z.object({
     reference: z.string().trim().min(2).max(100),
     note: z.string().trim().max(300).nullish(),
 });
+
+const reportDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
+export const paymentReportQuery = z.object({
+    from: reportDay.optional(),
+    to: reportDay.optional(),
+    stream: z.enum(['DUES', 'EXAM_FEES', 'PROGRAMME', 'TEAM', 'ORG_EXAM']).optional(),
+    churchId: id.optional(),
+    method: z.enum(['ONLINE', 'MANUAL']).optional(),
+});
+export const gatewayRuleBody = z.object({
+    percent: z.number().min(0).max(100).nullable(),
+    flat: z.number().min(0).max(1_000_000).nullable(),
+    cap: z.number().min(0).max(10_000_000).nullable(),
+});
+export const gatewayFeeBody = z.object({ gatewayFee: z.number().min(0).max(10_000_000) });
