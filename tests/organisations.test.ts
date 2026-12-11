@@ -29,6 +29,7 @@ vi.mock('../src/middleware/authMiddleware.js', async (orig) => {
 
 const examRoutes = (await import('../src/routes/exam.routes.js')).default;
 const resultRoutes = (await import('../src/routes/result.routes.js')).default;
+const programmeRoutes = (await import('../src/routes/programme.routes.js')).default;
 const orgRoutes = (await import('../src/routes/organisation.routes.js')).default;
 const { errorHandler } = await import('../src/middleware/errorHandler.js');
 
@@ -37,6 +38,7 @@ app.use(express.json());
 app.use('/exams', examRoutes);
 app.use('/results', resultRoutes);
 app.use('/organisations', orgRoutes);
+app.use('/programmes', programmeRoutes);
 app.use(errorHandler);
 
 const as = (user: Record<string, unknown>) => {
@@ -319,5 +321,12 @@ describe('managing organisations', () => {
         expect((await as(sysadmin).post('/organisations/nope/admins', { firstName: 'A', lastName: 'B' })).status).toBe(
             404,
         );
+    });
+});
+
+describe('association-only features stay closed to outside accounts', () => {
+    it('outside candidates and organisation admins cannot reach programmes', async () => {
+        expect((await as(outsiderA).get('/programmes')).status).toBe(403);
+        expect((await as(adminA).get('/programmes')).status).toBe(403);
     });
 });

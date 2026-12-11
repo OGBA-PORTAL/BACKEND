@@ -8,6 +8,7 @@ import * as v from '../validation/schemas.js';
 
 const router = express.Router();
 router.use(auth.protect);
+router.use(auth.blockOrgRoles); // association members only
 
 const association = auth.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER');
 const executives = auth.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER', 'CHURCH_ADMIN');

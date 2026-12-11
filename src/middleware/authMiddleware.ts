@@ -79,3 +79,9 @@ export const restrictTo = (...roles: string[]) => {
         next();
     };
 };
+
+/** Keeps outside-organisation accounts (organisation admins, outside candidates) out of association-only features. */
+export const blockOrgRoles = (req: Request, _res: Response, next: NextFunction) => {
+    if (isOrgRole(req.user.role)) return next(new AppError('You do not have permission to perform this action', 403));
+    next();
+};
