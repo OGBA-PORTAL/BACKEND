@@ -15,8 +15,16 @@ export const getDashboardStats = catchAsync(async (req: Request, res: Response) 
         supabase.from('users').select('*', { count: 'exact', head: true }).eq('role', 'RA'),
         supabase.from('users').select('*', { count: 'exact', head: true }).eq('role', 'CHURCH_ADMIN'),
         supabase.from('churches').select('*', { count: 'exact', head: true }),
-        supabase.from('exams').select('*', { count: 'exact', head: true }).eq('status', 'PUBLISHED'),
-        supabase.from('exam_attempts').select('*', { count: 'exact', head: true }).eq('status', 'SUBMITTED'),
+        supabase
+            .from('exams')
+            .select('*', { count: 'exact', head: true })
+            .eq('status', 'PUBLISHED')
+            .is('organisationId', null),
+        supabase
+            .from('exam_attempts')
+            .select('*, exams:examId!inner(organisationId)', { count: 'exact', head: true })
+            .eq('status', 'SUBMITTED')
+            .is('exams.organisationId', null),
         supabase.from('users').select('rankId, ranks:rankId(id, name, level)').in('role', ['RA', 'CHURCH_ADMIN']),
     ]);
 

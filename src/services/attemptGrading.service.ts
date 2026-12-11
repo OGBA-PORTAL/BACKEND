@@ -1,5 +1,5 @@
 import { supabase } from '../config/supabase.js';
-import { gradeAnswers, provisionalScore } from '../domain/grading.js';
+import { DEFAULT_PASS_MARK, gradeAnswers, provisionalScore } from '../domain/grading.js';
 import { AppError } from '../utils/AppError.js';
 
 /**
@@ -20,11 +20,29 @@ export async function gradeAndSubmit(opts: {
     if (!questions) throw new AppError('Questions not found', 500);
 
     const { maxScore, percentage } = gradeAnswers(questions, opts.answers);
+
+    // An organisation's exam is graded on the exam alone: no LTC or hiking assessment, so the result is final at once.
+    const { data: attempt } = await supabase
+        .from('exam_attempts')
+        .select('examId')
+        .eq('id', opts.attemptId)
+        .maybeSingle();
+    const { data: exam } = attempt
+        ? await supabase.from('exams').select('organisationId, passMark').eq('id', attempt.examId).maybeSingle()
+        : { data: null };
+    const final = exam?.organisationId
+        ? {
+              score: percentage,
+              passed: percentage >= (exam.passMark || DEFAULT_PASS_MARK),
+              assessedAt: new Date().toISOString(),
+          }
+        : { score: provisionalScore(percentage) };
+
     const { error } = await supabase
         .from('exam_attempts')
         .update({
             examScore: percentage,
-            score: provisionalScore(percentage),
+            ...final,
             totalPoints: maxScore,
             status: 'SUBMITTED',
             submittedAt: new Date().toISOString(),

@@ -54,3 +54,12 @@ export function canAdministerUser(actor: Actor, target: Target): boolean {
 export function canAssignRole(actor: Actor, newRole: string): boolean {
     return isRole(newRole) && roleLevel(actor.role) > ROLE_LEVEL[newRole];
 }
+
+/**
+ * Accounts that belong to an outside organisation, not to the association. They sit outside the hierarchy above: level
+ * 0 (see `roleLevel`), no church, no rank, and none of the association's routes accept them.
+ *  ORG_ADMIN: runs one organisation's exams.  EXTERNAL: an outside candidate sitting an organisation's exams.
+ */
+export const ORG_ROLES = ['ORG_ADMIN', 'EXTERNAL'] as const;
+export type OrgRole = (typeof ORG_ROLES)[number];
+export const isOrgRole = (value: unknown): value is OrgRole => ORG_ROLES.includes(value as OrgRole);

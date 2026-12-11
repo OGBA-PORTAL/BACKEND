@@ -20,6 +20,16 @@ export class FakeDb {
     }
     /** Mirrors the Postgres function from migration 0003 (atomic per-church, per-year counter). */
     async rpc(name: string, args: Record<string, string>) {
+        if (name === 'next_org_number') {
+            const org = (this.tables.organisations ?? []).find((o) => o.id === args.p_org);
+            if (!org) return { data: null, error: { code: 'P0002', message: 'Unknown organisation' } };
+            const year = new Date().getFullYear();
+            const counters = (this.tables.org_counters ??= []);
+            let row = counters.find((c) => c.organisationId === org.id && c.year === year);
+            if (!row) counters.push((row = { organisationId: org.id, year, last: 0 }));
+            row.last += 1;
+            return { data: `EXT/${org.code}/${year}/${String(row.last).padStart(4, '0')}`, error: null };
+        }
         if (name !== 'next_ra_number')
             return { data: null, error: { code: 'PGRST202', message: `Unknown function ${name}` } };
         const church = (this.tables.churches ?? []).find((c) => c.id === args.p_church);

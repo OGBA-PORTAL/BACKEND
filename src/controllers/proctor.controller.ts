@@ -2,7 +2,6 @@ import { Request, Response } from 'express';
 import { supabase } from '../config/supabase.js';
 import { isPastDeadline } from '../domain/attemptTiming.js';
 import { cameraStatusFor, evaluateEvent, MAX_VIOLATIONS } from '../domain/proctoring.js';
-import { isAssociationLevel } from '../domain/roles.js';
 import { gradeAndSubmit } from '../services/attemptGrading.service.js';
 import { saveSnapshot, signedUrls } from '../services/proctor.service.js';
 import { AppError } from '../utils/AppError.js';
@@ -99,7 +98,7 @@ export const reviewAttempt = catchAsync(async (req: Request, res: Response) => {
         .select('firstName, lastName, raNumber, churchId')
         .eq('id', attempt.userId)
         .single();
-    if (!isAssociationLevel(req.user.role) && member?.churchId !== req.user.churchId)
+    if (req.user.role === 'CHURCH_ADMIN' && (!req.user.churchId || member?.churchId !== req.user.churchId))
         throw new AppError('Attempt not found', 404);
 
     const { data: events } = await supabase

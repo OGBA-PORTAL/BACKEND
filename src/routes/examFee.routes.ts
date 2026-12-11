@@ -6,6 +6,7 @@ import * as v from '../validation/schemas.js';
 
 const router = express.Router();
 router.use(auth.protect);
+router.use(auth.blockOrgRoles); // association members only
 
 // Who may pay for whom is decided in the service: a member for themself, a church admin for their church.
 router.get(

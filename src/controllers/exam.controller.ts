@@ -1,5 +1,7 @@
 import { logAudit } from '../utils/auditLogger.js';
 import { checkExamEligibility } from '../domain/eligibility.js';
+import { canSitExam, examScopeFor } from '../domain/orgScope.js';
+import { membershipsOf } from '../services/orgMembership.service.js';
 import { accessContext, accessFor } from '../services/examFee.service.js';
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
@@ -9,31 +11,42 @@ import { NotificationService } from '../services/notification.service.js';
 
 // 1. Create Exam
 export const createExam = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-    const { title, rankId, duration, passMark, questionCount, description, examDate } = req.body;
+    const { title, rankId, duration, passMark, questionCount, description, examDate, fee, organisationId } = req.body;
 
-    // One live exam per rank. COMPLETED exams are archived (their results stay), so they don't block a new cycle (B6).
-    const { data: liveExams } = await supabase
-        .from('exams')
-        .select('id, title')
-        .eq('rankId', rankId)
-        .neq('status', 'COMPLETED')
-        .limit(1);
+    const scope = examScopeFor(req.user, organisationId);
+    if (!scope) return next(new AppError('Choose which organisation this exam is for.', 400));
+    const org = scope.organisationId;
 
-    const existingExam = liveExams?.[0];
-    if (existingExam) {
-        return next(
-            new AppError(
-                `An exam for this rank already exists ("${existingExam.title}"). Mark it as Completed to archive it (its results are kept) before creating a new one for this rank.`,
-                400,
-            ),
-        );
+    if (org === null) {
+        if (!rankId) return next(new AppError('Choose the rank this exam is for.', 400));
+        // One live exam per rank. COMPLETED exams are archived (their results stay), so they don't block a new cycle (B6).
+        const { data: liveExams } = await supabase
+            .from('exams')
+            .select('id, title')
+            .eq('rankId', rankId)
+            .is('organisationId', null)
+            .neq('status', 'COMPLETED')
+            .limit(1);
+
+        const existingExam = liveExams?.[0];
+        if (existingExam) {
+            return next(
+                new AppError(
+                    `An exam for this rank already exists ("${existingExam.title}"). Mark it as Completed to archive it (its results are kept) before creating a new one for this rank.`,
+                    400,
+                ),
+            );
+        }
     }
 
     const { data: newExam, error } = await supabase
         .from('exams')
         .insert({
             title,
-            rankId,
+            // an organisation's exam sits outside the rank ladder: no rank, and it never promotes anyone
+            rankId: org === null ? rankId : null,
+            organisationId: org,
+            fee: org === null ? null : (fee ?? null),
             duration,
             passMark,
             questionCount: questionCount || 50,
@@ -221,10 +234,11 @@ export const getExamStatus = catchAsync(async (req: Request, res: Response, next
 
 // 5. Get All Exams (Admin View)
 export const getAllExams = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-    const { data: exams, error } = await supabase
-        .from('exams')
-        .select('*, ranks(id, name, level)')
-        .order('createdAt', { ascending: false });
+    const scope = examScopeFor(req.user, req.query.organisationId ? String(req.query.organisationId) : null);
+    if (!scope) return next(new AppError('Choose which organisation to look at.', 400));
+    let query = supabase.from('exams').select('*, ranks(id, name, level)').order('createdAt', { ascending: false });
+    query = scope.organisationId ? query.eq('organisationId', scope.organisationId) : query.is('organisationId', null);
+    const { data: exams, error } = await query;
 
     if (error) return next(new AppError(error.message, 500));
 
@@ -238,19 +252,26 @@ export const getAllExams = catchAsync(async (req: Request, res: Response, next: 
 // 6. Get Published Exams (Student View)
 /** An exam row as returned by the published-exams query (rank joined, attempt count aggregated). */
 interface ExamRow {
+    organisationId?: string | null;
     ranks?: { level?: number } | null;
     exam_attempts?: { count: number }[];
     [key: string]: unknown;
 }
 
 export const getPublishedExams = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
-    const { data: exams, error } = await supabase
+    const { data: allExams, error } = await supabase
         .from('exams')
         .select('*, ranks(id, name, level), exam_attempts(count)')
         .in('status', ['PUBLISHED', 'PAUSED'])
         .order('createdAt', { ascending: false });
 
     if (error) return next(new AppError(error.message, 500));
+
+    // Association exams are for association accounts; an organisation's exam only for that organisation's members.
+    const memberOrgs = (await membershipsOf(req.user.id)).member;
+    const exams = ((allExams ?? []) as unknown as { organisationId?: string | null }[]).filter((e) =>
+        canSitExam(req.user, e, memberOrgs),
+    );
 
     // The server owns the eligibility rule so the UI never has to re-implement it (A4)
     const memberRankLevel: number = req.user.ranks?.level ?? 0;
@@ -260,8 +281,13 @@ export const getPublishedExams = catchAsync(async (req: Request, res: Response, 
     // Flatten the attempt count into a plain number
     const examsWithCount = ((exams ?? []) as unknown as ExamRow[]).map((exam) => ({
         ...exam,
-        access: accessFor(payCtx, { title: String(exam.title ?? ''), rankLevel: exam.ranks?.level ?? null }),
-        eligibility: checkExamEligibility(memberRankLevel, exam.ranks?.level ?? 1),
+        // an organisation's exam sits outside the rank ladder and the association's dues and exam-fee rules
+        access: exam.organisationId
+            ? { ok: true }
+            : accessFor(payCtx, { title: String(exam.title ?? ''), rankLevel: exam.ranks?.level ?? null }),
+        eligibility: exam.organisationId
+            ? { eligible: true }
+            : checkExamEligibility(memberRankLevel, exam.ranks?.level ?? 1),
         attemptCount: Array.isArray(exam.exam_attempts) ? (exam.exam_attempts[0]?.count ?? 0) : 0,
         exam_attempts: undefined,
     }));
@@ -329,7 +355,7 @@ export const deleteExam = catchAsync(async (req: Request, res: Response, next: N
 // 9. Update Exam Details
 export const updateExam = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     const { id } = req.params;
-    const { title, duration, passMark, questionCount, description, examDate, rankId } = req.body;
+    const { title, duration, passMark, questionCount, description, examDate, rankId, fee } = req.body;
 
     const updatePayload: Record<string, unknown> = {};
     if (title !== undefined) updatePayload.title = title;
@@ -338,7 +364,10 @@ export const updateExam = catchAsync(async (req: Request, res: Response, next: N
     if (questionCount !== undefined) updatePayload.questionCount = questionCount;
     if (description !== undefined) updatePayload.description = description;
     if (examDate !== undefined) updatePayload.examDate = examDate;
-    if (rankId !== undefined) updatePayload.rankId = rankId;
+    const { data: current } = await supabase.from('exams').select('organisationId').eq('id', id).maybeSingle();
+    const isOrgExam = !!current?.organisationId;
+    if (rankId !== undefined && !isOrgExam) updatePayload.rankId = rankId; // an organisation's exam has no rank
+    if (fee !== undefined && isOrgExam) updatePayload.fee = fee;
 
     const { data: updated, error } = await supabase
         .from('exams')
