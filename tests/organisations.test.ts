@@ -30,6 +30,7 @@ vi.mock('../src/middleware/authMiddleware.js', async (orig) => {
 const examRoutes = (await import('../src/routes/exam.routes.js')).default;
 const resultRoutes = (await import('../src/routes/result.routes.js')).default;
 const programmeRoutes = (await import('../src/routes/programme.routes.js')).default;
+const orgInviteRoutes = (await import('../src/routes/orgInvite.routes.js')).default;
 const orgRoutes = (await import('../src/routes/organisation.routes.js')).default;
 const { errorHandler } = await import('../src/middleware/errorHandler.js');
 
@@ -38,6 +39,7 @@ app.use(express.json());
 app.use('/exams', examRoutes);
 app.use('/results', resultRoutes);
 app.use('/organisations', orgRoutes);
+app.use('/org-invites', orgInviteRoutes);
 app.use('/programmes', programmeRoutes);
 app.use(errorHandler);
 
@@ -47,6 +49,7 @@ const as = (user: Record<string, unknown>) => {
         get: (u: string) => request(app).get(u).set(h),
         post: (u: string, b: object = {}) => request(app).post(u).set(h).send(b),
         patch: (u: string, b: object = {}) => request(app).patch(u).set(h).send(b),
+        del: (u: string) => request(app).delete(u).set(h),
     };
 };
 
@@ -74,6 +77,8 @@ beforeEach(() => {
             { id: 'A', name: 'Conference', code: 'CONF', status: 'ACTIVE', feePerHead: 100 },
             { id: 'B', name: 'Other', code: 'OTH', status: 'ACTIVE', feePerHead: 0 },
         ],
+        org_invites: [],
+        org_counters: [],
         organisation_members: [
             { id: 'm1', organisationId: 'A', userId: 'aa', memberRole: 'ADMIN' },
             { id: 'm2', organisationId: 'B', userId: 'ab', memberRole: 'ADMIN' },
@@ -328,5 +333,135 @@ describe('association-only features stay closed to outside accounts', () => {
     it('outside candidates and organisation admins cannot reach programmes', async () => {
         expect((await as(outsiderA).get('/programmes')).status).toBe(403);
         expect((await as(adminA).get('/programmes')).status).toBe(403);
+    });
+});
+
+describe('invite links and candidate sign-up', () => {
+    const anon = () => ({
+        get: (u: string) =>
+            request(app)
+                .get(u)
+                .set({ 'x-user': JSON.stringify({ id: 'none', role: 'RA' }) }),
+        post: (u: string, b: object) =>
+            request(app)
+                .post(u)
+                .set({ 'x-user': JSON.stringify({ id: 'none', role: 'RA' }) })
+                .send(b),
+    });
+    const newLink = async (who = adminA, org = 'A') =>
+        (await as(who).post(`/organisations/${org}/invite`)).body.data.token as string;
+
+    it('an organisation admin creates, reads and revokes their own link; rotating kills the old one', async () => {
+        const t1 = await newLink();
+        expect((await as(adminA).get('/organisations/A/invite')).body.data.token).toBe(t1);
+        const t2 = await newLink();
+        expect(t2).not.toBe(t1);
+        expect((await anon().get(`/org-invites/${t1}`)).status).toBe(404);
+        expect((await anon().get(`/org-invites/${t2}`)).body.data.organisationName).toBe('Conference');
+        expect((await as(adminA).del('/organisations/A/invite')).status).toBe(204);
+        expect((await anon().get(`/org-invites/${t2}`)).status).toBe(404);
+    });
+    it("nobody else can manage another organisation's link or candidates", async () => {
+        expect((await as(adminB).post('/organisations/A/invite')).status).toBe(404);
+        expect((await as(adminB).get('/organisations/A/participants')).status).toBe(404);
+        expect((await as(officer).post('/organisations/A/invite')).status).toBe(403);
+        expect((await as(ra).post('/organisations/A/invite')).status).toBe(403);
+        expect((await as(outsiderA).get('/organisations/A/participants')).status).toBe(403);
+        expect((await as(sysadmin).post('/organisations/A/invite')).status).toBe(201);
+    });
+    it('an outsider signs up from the link: active account, login number, member of that organisation only', async () => {
+        const token = await newLink();
+        const res = await anon().post(`/org-invites/${token}/register`, {
+            firstName: 'Tola',
+            lastName: 'Ade',
+            password: 'secret123',
+        });
+        expect(res.status).toBe(201);
+        expect(res.body.data.raNumber).toMatch(/^EXT\/CONF\/\d{4}\/0001$/);
+        const user = db.tables.users.find((u) => u.raNumber === res.body.data.raNumber)!;
+        expect(user).toMatchObject({ role: 'EXTERNAL', status: 'ACTIVE', churchId: null, rankId: null });
+        expect(user.password).not.toBe('secret123');
+        expect(
+            db.tables.organisation_members.some(
+                (m) => m.userId === user.id && m.organisationId === 'A' && m.memberRole === 'PARTICIPANT',
+            ),
+        ).toBe(true);
+        expect(db.tables.organisation_members.some((m) => m.userId === user.id && m.organisationId === 'B')).toBe(
+            false,
+        );
+    });
+    it("a revoked, unknown or suspended organisation's link does not work", async () => {
+        const token = await newLink();
+        db.tables.organisations[0].status = 'SUSPENDED';
+        expect(
+            (
+                await anon().post(`/org-invites/${token}/register`, {
+                    firstName: 'A',
+                    lastName: 'B',
+                    password: 'secret123',
+                })
+            ).status,
+        ).toBe(404);
+        expect(
+            (
+                await anon().post('/org-invites/not-a-real-token-xx/register', {
+                    firstName: 'A',
+                    lastName: 'B',
+                    password: 'secret123',
+                })
+            ).status,
+        ).toBe(404);
+        expect(db.tables.users).toHaveLength(0);
+    });
+    it("an RA joins from the link while signed in, and can then see that organisation's exams; repeating is harmless", async () => {
+        const token = await newLink();
+        expect((await as(ra).post(`/org-invites/${token}/join`)).status).toBe(200);
+        expect((await as(ra).post(`/org-invites/${token}/join`)).status).toBe(200);
+        expect(db.tables.organisation_members.filter((m) => m.userId === 'ra1')).toHaveLength(1);
+        const titles = (await as(ra).get('/exams/published')).body.data.exams
+            .map((e: { title: string }) => e.title)
+            .sort();
+        expect(titles).toEqual(['Conf exam', 'Intern exam']);
+        expect((await as(adminB).post(`/org-invites/${token}/join`)).status).toBe(403); // admins cannot be candidates
+    });
+    it("an organisation admin lists their candidates, resets an outsider's password, and removes someone", async () => {
+        const list = await as(adminA).get('/organisations/A/participants');
+        expect(list.status).toBe(200);
+        db.tables.users.push(
+            {
+                id: 'xa',
+                firstName: 'Out',
+                lastName: 'Sider',
+                raNumber: 'EXT/CONF/2026/0009',
+                role: 'EXTERNAL',
+                status: 'ACTIVE',
+                password: 'old',
+            },
+            {
+                id: 'aa',
+                firstName: 'Ad',
+                lastName: 'Min',
+                raNumber: 'EXT/CONF/2026/0001',
+                role: 'ORG_ADMIN',
+                status: 'ACTIVE',
+                password: 'old',
+            },
+        );
+        const rows = (await as(adminA).get('/organisations/A/participants')).body.data.participants;
+        expect(rows.map((r: { userId: string }) => r.userId).sort()).toEqual(['aa', 'xa']);
+        const reset = await as(adminA).post('/organisations/A/participants/xa/reset-password');
+        expect(reset.status).toBe(200);
+        expect(reset.body.data.tempPassword).toHaveLength(10);
+        expect(db.tables.users.find((u) => u.id === 'xa')).toMatchObject({ mustChangePassword: true });
+        expect((await as(adminA).post('/organisations/A/participants/aa/reset-password')).status).toBe(403);
+        expect((await as(adminA).post('/organisations/A/participants/xb/reset-password')).status).toBe(404); // belongs to B
+        expect((await as(adminA).del('/organisations/A/participants/aa')).status).toBe(403);
+        expect((await as(adminA).del('/organisations/A/participants/xa')).status).toBe(204);
+        expect((await as(outsiderA).post('/exams/eA/attempt')).status).toBe(404); // lost access
+    });
+    it('the admin sees which organisations they run', async () => {
+        const res = await as(adminA).get('/organisations/mine');
+        expect(res.body.data.organisations).toHaveLength(1);
+        expect(res.body.data.organisations[0]).toMatchObject({ id: 'A', name: 'Conference', code: 'CONF' });
     });
 });

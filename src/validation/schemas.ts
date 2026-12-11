@@ -315,3 +315,5 @@ export const orgAdminBody = z.object({
     firstName: z.string().trim().min(1).max(60),
     lastName: z.string().trim().min(1).max(60),
 });
+export const orgInviteTokenParams = z.object({ token: z.string().trim().min(10).max(100) });
+export const orgParticipantParams = z.object({ id, userId: id });

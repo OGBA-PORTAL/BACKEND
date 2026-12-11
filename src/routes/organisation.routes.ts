@@ -1,6 +1,8 @@
 import express from 'express';
 import * as ctrl from '../controllers/organisation.controller.js';
+import * as invites from '../controllers/orgInvite.controller.js';
 import { protect, restrictTo } from '../middleware/authMiddleware.js';
+import { requireOrgAdmin } from '../middleware/examScope.js';
 import { validate } from '../middleware/validate.js';
 import * as v from '../validation/schemas.js';
 
@@ -9,6 +11,21 @@ router.use(protect);
 
 // The association manages organisations. Money-related settings (the fee per head) are the system admin's alone.
 router.get('/', restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'), ctrl.list);
+
+// An organisation's own admins (and the system admin) run its invite link and its candidates.
+router.get('/mine', restrictTo('ORG_ADMIN'), invites.mine);
+const orgStaff = [restrictTo('SYSTEM_ADMIN', 'ORG_ADMIN'), requireOrgAdmin('id')];
+router.get('/:id/invite', ...orgStaff, validate({ params: v.idParams }), invites.getInvite);
+router.post('/:id/invite', ...orgStaff, validate({ params: v.idParams }), invites.rotateInvite);
+router.delete('/:id/invite', ...orgStaff, validate({ params: v.idParams }), invites.revokeInvite);
+router.get('/:id/participants', ...orgStaff, validate({ params: v.idParams }), invites.participants);
+router.post(
+    '/:id/participants/:userId/reset-password',
+    ...orgStaff,
+    validate({ params: v.orgParticipantParams }),
+    invites.resetPassword,
+);
+router.delete('/:id/participants/:userId', ...orgStaff, validate({ params: v.orgParticipantParams }), invites.remove);
 router.post('/', restrictTo('SYSTEM_ADMIN'), validate({ body: v.createOrganisationBody }), ctrl.create);
 router.patch(
     '/:id',

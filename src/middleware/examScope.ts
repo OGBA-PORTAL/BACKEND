@@ -45,3 +45,12 @@ export const requireAttemptScope = (param: 'id' | 'attemptId') =>
         }
         next();
     });
+
+/** For `/organisations/:id/...` routes run by an organisation's own admins: that organisation, or the system admin. */
+export const requireOrgAdmin = (param: 'id') =>
+    catchAsync(async (req: Request, _res: Response, next: NextFunction) => {
+        const orgId = String(req.params[param]);
+        const ok = req.user.role === 'SYSTEM_ADMIN' || (req.user.orgAdminOf ?? []).includes(orgId);
+        if (!ok) return next(new AppError('Organisation not found', 404));
+        next();
+    });
