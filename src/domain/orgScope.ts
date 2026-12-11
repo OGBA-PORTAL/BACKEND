@@ -44,3 +44,21 @@ export function canSitExam(user: ScopeUser, exam: ScopedExam, memberOrgs: string
     if (org === null) return !isOrgRole(user.role); // association exams: association accounts only
     return memberOrgs.includes(org);
 }
+
+/**
+ * Why an exam cannot be published yet, or null. The association's exams draw from a pool of at least 50 questions;
+ * an organisation sets its own size, so it only needs one question and enough to cover what each candidate is given.
+ */
+export function publishProblem(
+    exam: { organisationId?: string | null; questionCount: number },
+    poolSize: number,
+): string | null {
+    const minimum = exam.organisationId ? 1 : 50;
+    if (poolSize < minimum)
+        return exam.organisationId
+            ? 'Add at least one question before publishing.'
+            : `Cannot publish! The Question Pool only has ${poolSize} questions but requires a minimum of 50.`;
+    if (poolSize < exam.questionCount)
+        return `Cannot publish! The exam gives each candidate ${exam.questionCount} questions, but only ${poolSize} are written. Add more questions or lower the number of questions per candidate.`;
+    return null;
+}

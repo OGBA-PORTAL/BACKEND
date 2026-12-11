@@ -2,6 +2,8 @@ import { NextFunction, Request, Response } from 'express';
 import bcrypt from 'bcrypt';
 import { supabase } from '../config/supabase.js';
 import { minPasswordLength } from '../domain/passwords.js';
+import { isOrgRole } from '../domain/roles.js';
+import { organisationBadges } from '../services/orgMembership.service.js';
 import { startSession } from '../services/token.service.js';
 import { AppError } from '../utils/AppError.js';
 import { catchAsync } from '../utils/catchAsync.js';
@@ -9,12 +11,14 @@ import { catchAsync } from '../utils/catchAsync.js';
 // Self-service: the signed-in user's own profile and password.
 
 // GET /users/me
-export const getMe = (req: Request, res: Response) => {
+export const getMe = catchAsync(async (req: Request, res: Response) => {
+    // Outside accounts have no church or rank: the organisation (and their role in it) is their badge
+    const organisations = isOrgRole(req.user.role) ? await organisationBadges(req.user.id) : undefined;
     res.status(200).json({
         status: 'success',
-        data: { user: req.user },
+        data: { user: organisations ? { ...req.user, organisations } : req.user },
     });
-};
+});
 
 // PATCH /users/me
 export const updateMe = catchAsync(async (req: Request, res: Response, next: NextFunction) => {

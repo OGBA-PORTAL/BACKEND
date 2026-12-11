@@ -1,4 +1,5 @@
 import { startOrgExamPayment } from '../services/orgExam.service.js';
+import { publishProblem } from '../domain/orgScope.js';
 import { orgExamAccess, myEntries } from '../services/orgExam.service.js';
 import { orgExamPriceProblem } from '../domain/onlinePayment.js';
 import { logAudit } from '../utils/auditLogger.js';
@@ -85,29 +86,11 @@ export const publishExam = catchAsync(async (req: Request, res: Response, next: 
 
     if (countError) return next(new AppError(countError.message, 500));
 
-    const { data: exam } = await supabase.from('exams').select('questionCount').eq('id', id).single();
+    const { data: exam } = await supabase.from('exams').select('questionCount, organisationId').eq('id', id).single();
     if (!exam) return next(new AppError('Exam not found', 404));
 
-    // 2. Validate Question Quantity limits
-    // The pool MUST have at least 50 questions
-    // The pool MUST have AT LEAST as many questions as the exam intends to naturally disburse to students
-    const actualCount = count || 0;
-    if (actualCount < 50) {
-        return next(
-            new AppError(
-                `Cannot publish! The Question Pool only has ${actualCount} questions but requires a minimum of 50.`,
-                400,
-            ),
-        );
-    }
-    if (actualCount < exam.questionCount) {
-        return next(
-            new AppError(
-                `Cannot publish! Exam is configured to disburse ${exam.questionCount} questions to students, but the pool only has ${actualCount} available.`,
-                400,
-            ),
-        );
-    }
+    const problem = publishProblem(exam, count || 0);
+    if (problem) return next(new AppError(problem, 400));
 
     const { data: updated, error: updateError } = await supabase
         .from('exams')
@@ -134,26 +117,15 @@ export const updateExamStatus = catchAsync(async (req: Request, res: Response, n
     if (status === 'PUBLISHED') {
         const { count } = await supabase.from('questions').select('*', { count: 'exact', head: true }).eq('examId', id);
 
-        const { data: exam } = await supabase.from('exams').select('questionCount').eq('id', id).single();
+        const { data: exam } = await supabase
+            .from('exams')
+            .select('questionCount, organisationId')
+            .eq('id', id)
+            .single();
         if (!exam) return next(new AppError('Exam metadata missing', 404));
 
-        const actualCount = count || 0;
-        if (actualCount < 50) {
-            return next(
-                new AppError(
-                    `Cannot publish! The Question Pool only has ${actualCount} questions but requires a minimum of 50.`,
-                    400,
-                ),
-            );
-        }
-        if (actualCount < exam.questionCount) {
-            return next(
-                new AppError(
-                    `Cannot publish! Exam is configured to disburse ${exam.questionCount} questions to students, but the pool only has ${actualCount} available.`,
-                    400,
-                ),
-            );
-        }
+        const problem = publishProblem(exam, count || 0);
+        if (problem) return next(new AppError(problem, 400));
     }
 
     const { data: updated, error } = await supabase
