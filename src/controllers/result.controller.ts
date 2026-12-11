@@ -7,11 +7,14 @@ import { supabase } from '../config/supabase.js';
 import { catchAsync } from '../utils/catchAsync.js';
 import { AppError } from '../utils/AppError.js';
 import { logAudit } from '../utils/auditLogger.js';
+import { canManageExam, examScopeFor } from '../domain/orgScope.js';
 import { NotificationService } from '../services/notification.service.js';
 
 // 1. Get All Results (Admin View - Filterable)
 export const getAllResults = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     const { examId, churchId } = req.query;
+    const scope = examScopeFor(req.user, req.query.organisationId ? String(req.query.organisationId) : null);
+    if (!scope) return next(new AppError('Choose which organisation to look at.', 400));
 
     // `!inner` on users lets us filter by the member's church while keeping every other filter and the ordering (D3).
     let query = supabase
@@ -20,11 +23,15 @@ export const getAllResults = catchAsync(async (req: Request, res: Response, next
             `
             *,
             users:userId!inner (firstName, lastName, raNumber, churchId, rankId, churches:churchId(name)),
-            exams:examId (title, passMark)
+            exams:examId!inner (title, passMark, organisationId)
         `,
         )
         .eq('status', 'SUBMITTED')
         .order('submittedAt', { ascending: false });
+    // association staff see association exams; an organisation's admins see only their organisation's
+    query = scope.organisationId
+        ? query.eq('exams.organisationId', scope.organisationId)
+        : query.is('exams.organisationId', null);
 
     if (examId) query = query.eq('examId', examId);
     if (churchId) query = query.eq('users.churchId', churchId);
@@ -60,6 +67,7 @@ export const getChurchResults = catchAsync(async (req: Request, res: Response, n
         `,
         )
         .eq('users.churchId', churchId)
+        .is('exams.organisationId', null) // an organisation's results are never the church's business
         .eq('exams.resultsReleased', true)
         .eq('isWithheld', false) // Hide withheld results from church admins
         .eq('status', 'SUBMITTED')
@@ -199,7 +207,7 @@ export const getDetailedResult = catchAsync(async (req: Request, res: Response, 
         if (!attempt.exams?.resultsReleased || attempt.isWithheld) {
             return next(new AppError('This result is not available for viewing.', 403));
         }
-    } else if (req.user.role === 'RA') {
+    } else if (req.user.role === 'RA' || req.user.role === 'EXTERNAL') {
         if (attempt.userId !== req.user.id) {
             return next(new AppError('You are not authorized to view this result.', 403));
         }
@@ -207,7 +215,7 @@ export const getDetailedResult = catchAsync(async (req: Request, res: Response, 
             return next(new AppError('This result is currently withheld or unreleased.', 403));
         }
     }
-    if (req.user.role === 'CHURCH_ADMIN' || req.user.role === 'RA') {
+    if (req.user.role === 'CHURCH_ADMIN' || req.user.role === 'RA' || req.user.role === 'EXTERNAL') {
         const outcome = resultOutcome(attempt);
         if (outcome !== 'PASSED' && outcome !== 'FAILED') {
             return next(new AppError('This result is still being assessed.', 403));
@@ -388,6 +396,18 @@ export const bulkUpdateAssessments = catchAsync(async (req: Request, res: Respon
     if (!Array.isArray(updates)) {
         return next(new AppError('Invalid updates format', 400));
     }
+
+    // LTC and hiking scores belong to association exams only: an organisation's attempt is never in scope here.
+    const ids = updates.map((u) => String(u.id));
+    const { data: scoped } = await supabase
+        .from('exam_attempts')
+        .select('id, exams:examId(organisationId)')
+        .in('id', ids);
+    const outside = (scoped ?? []).filter((a) => {
+        const ex = Array.isArray(a.exams) ? a.exams[0] : a.exams;
+        return !canManageExam(req.user, { organisationId: ex?.organisationId ?? null });
+    });
+    if (outside.length > 0) return next(new AppError('Attempt not found', 404));
 
     const results = await Promise.all(
         updates.map(async (u) => {

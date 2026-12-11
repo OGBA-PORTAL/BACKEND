@@ -19,6 +19,7 @@ import { AppError } from './utils/AppError.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { bachsWebhook } from './controllers/payment.controller.js';
 import paymentRoutes from './routes/payment.routes.js';
+import organisationRoutes from './routes/organisation.routes.js';
 import examFeeRoutes from './routes/examFee.routes.js';
 import { apiLimiter } from './middleware/rateLimit.js';
 
@@ -64,6 +65,7 @@ app.use('/api/programmes', programmeRoutes);
 app.use('/api/dues', duesRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/exam-fees', examFeeRoutes);
+app.use('/api/organisations', organisationRoutes);
 app.use('/api/exams', examRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/results', resultRoutes);

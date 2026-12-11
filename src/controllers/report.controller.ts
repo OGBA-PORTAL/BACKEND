@@ -60,6 +60,7 @@ export const getGlobalReport = catchAsync(async (req: Request, res: Response, ne
             exams:examId!inner (title, passMark)
         `,
         )
+        .is('exams.organisationId', null) // the association's report never includes an organisation's exams
         .eq('isWithheld', false)
         .eq('status', 'SUBMITTED');
 
@@ -92,6 +93,7 @@ export const getChurchReport = catchAsync(async (req: Request, res: Response, ne
         `,
         )
         .eq('users.churchId', churchId)
+        .is('exams.organisationId', null)
         .eq('exams.resultsReleased', true) // Church admins only see released reports
         .eq('isWithheld', false)
         .eq('status', 'SUBMITTED');

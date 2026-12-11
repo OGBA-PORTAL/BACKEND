@@ -185,8 +185,15 @@ const examFields = {
     description: z.string().trim().max(2000).nullish(),
     examDate: optionalDate,
 };
-export const createExamBody = z.object({ ...examFields, rankId: id });
-export const updateExamBody = z.object({ ...examFields, rankId: id }).partial();
+// Association exams need a rank; an organisation's exams have none (the controller enforces which applies).
+const examFee = z.coerce.number().min(0).max(100_000_000).nullable().optional();
+export const createExamBody = z.object({
+    ...examFields,
+    rankId: id.optional(),
+    organisationId: id.optional(),
+    fee: examFee,
+});
+export const updateExamBody = z.object({ ...examFields, rankId: id, fee: examFee }).partial();
 export const examStatusBody = z.object({ status: z.enum(['DRAFT', 'PUBLISHED', 'COMPLETED', 'PAUSED']) });
 
 const option = z.string().trim().min(1).max(500);
@@ -281,3 +288,30 @@ export const examFeeUsersBody = z.object({
 export const allowExamsBody = z.object({ allow: z.boolean() });
 export const examFeeUserParams = z.object({ userId: id });
 export const examFeeRateBody = z.object({ amount: z.number().min(0).max(10_000_000) });
+
+// ---------- organisations ----------
+const bankField = z.string().trim().max(60).nullish();
+export const createOrganisationBody = z.object({
+    name: z.string().trim().min(2).max(100),
+    code: z
+        .string()
+        .trim()
+        .toUpperCase()
+        .regex(/^[A-Z0-9]{2,10}$/, 'Code must be 2-10 letters/digits'),
+    feePerHead: z.coerce.number().min(0).max(1_000_000).default(0),
+});
+export const updateOrganisationBody = z
+    .object({
+        name: z.string().trim().min(2).max(100),
+        status: z.enum(['ACTIVE', 'SUSPENDED']),
+        feePerHead: z.coerce.number().min(0).max(1_000_000),
+        accountName: bankField,
+        accountNumber: bankField,
+        bankName: bankField,
+        bankCode: bankField,
+    })
+    .partial();
+export const orgAdminBody = z.object({
+    firstName: z.string().trim().min(1).max(60),
+    lastName: z.string().trim().min(1).max(60),
+});

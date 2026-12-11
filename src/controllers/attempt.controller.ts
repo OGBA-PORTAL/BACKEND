@@ -1,3 +1,5 @@
+import { canSitExam } from '../domain/orgScope.js';
+import { membershipsOf } from '../services/orgMembership.service.js';
 import { toOptionViews } from '../utils/options.js';
 import { gradeAndSubmit } from '../services/attemptGrading.service.js';
 import { checkExamEligibility } from '../domain/eligibility.js';
@@ -32,6 +34,9 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
         .single();
 
     if (examError || !exam) return next(new AppError('Exam not found', 404));
+    // Association exams are for association accounts; an organisation's exam only for that organisation's members.
+    if (!canSitExam(req.user, exam, (await membershipsOf(userId)).member))
+        return next(new AppError('Exam not found', 404));
     if (exam.status === 'PAUSED')
         return next(new AppError('This exam is currently paused by an administrator. Please wait.', 403));
     if (exam.status !== 'PUBLISHED') return next(new AppError('Exam is not active', 400));
@@ -133,7 +138,9 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
     }
 
     // New sitting only: unpaid annual dues of the member's church, or an unpaid exam fee, stop it here (resuming is never blocked)
-    const feeId = await assertCanStart(req.user, { title: exam.title, rankLevel: examRankLevel });
+    const feeId = exam.organisationId
+        ? undefined // an organisation's exam: association dues and exam fees do not apply
+        : await assertCanStart(req.user, { title: exam.title, rankLevel: examRankLevel });
 
     // --- RANDOMIZATION MAGIC ---
 

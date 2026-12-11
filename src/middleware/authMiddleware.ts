@@ -4,6 +4,8 @@ import { AppError } from '../utils/AppError.js';
 import { catchAsync } from '../utils/catchAsync.js';
 import { env } from '../config/env.js';
 import { supabase } from '../config/supabase.js';
+import { isOrgRole } from '../domain/roles.js';
+import { membershipsOf } from '../services/orgMembership.service.js';
 import type { AuthUser } from '../types/auth.js';
 
 const PASSWORD_CHANGE_ALLOWED = new Set(['/api/users/me', '/api/users/me/password']);
@@ -54,6 +56,11 @@ export const protect = catchAsync(async (req: Request, res: Response, next: Next
     // GRANT ACCESS TO PROTECTED ROUTE
     // PostgREST returns many-to-one joins (churches, ranks) as objects; supabase-js's untyped inference says arrays.
     req.user = currentUser as unknown as AuthUser;
+    if (isOrgRole(req.user.role)) {
+        const m = await membershipsOf(req.user.id);
+        req.user.orgAdminOf = m.admin;
+        req.user.orgMemberOf = m.member;
+    }
 
     // A member still on their temporary password may only change it (or read who they are).
     if (req.user.mustChangePassword && !PASSWORD_CHANGE_ALLOWED.has(req.originalUrl.split('?')[0].replace(/\/$/, ''))) {
