@@ -418,7 +418,11 @@ export interface Access {
     feeId?: string;
     /** What would unlock it, for the page to offer a Pay button. */
     needs?: 'DUES' | 'EXAM_FEE';
+    /** What is still owed. */
     amount?: number;
+    /** The fee's full price and what is already paid, so the page can offer part payments. */
+    price?: number;
+    paid?: number;
     /** The member's fee for this exam is paid and will be used when they start. */
     feePaid?: boolean;
 }
@@ -475,6 +479,8 @@ export function accessFor(ctx: AccessContext, exam: { title?: string; rankLevel?
             ok: false,
             needs: 'EXAM_FEE',
             amount: left,
+            price: Number(voucher.amount),
+            paid: Number(voucher.amountPaid),
             reason: `Part of the exam fee is paid (${money(Number(voucher.amountPaid))} of ${money(Number(voucher.amount))}). Pay the remaining ${money(left)}, or ask the association to allow your exam.`,
         };
     }
@@ -482,6 +488,8 @@ export function accessFor(ctx: AccessContext, exam: { title?: string; rankLevel?
         ok: false,
         needs: 'EXAM_FEE',
         amount: rate.amount,
+        price: rate.amount,
+        paid: 0,
         reason: `The exam fee of ${money(rate.amount)} is not paid yet. Your church admin can pay it for you.`,
     };
 }
