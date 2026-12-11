@@ -142,12 +142,22 @@ export const getDuesYear = catchAsync(async (req: Request, res: Response) => {
             supabase.from('churches').select('id, name'),
         ]);
         const byChurch = new Map(((rows ?? []) as DuesRow[]).map((r) => [r.churchId, r]));
+        // When each church last paid, so the association can see the date and time money came in
+        const rowIds = ((rows ?? []) as DuesRow[]).map((r) => r.id);
+        const { data: paid } = rowIds.length
+            ? await supabase.from('dues_payments').select('churchDuesId, createdAt').in('churchDuesId', rowIds)
+            : { data: [] as { churchDuesId: string; createdAt: string }[] };
+        const lastPaid = new Map<string, string>();
+        for (const p of paid ?? []) {
+            const prev = lastPaid.get(p.churchDuesId);
+            if (!prev || p.createdAt > prev) lastPaid.set(p.churchDuesId, p.createdAt);
+        }
         // Every church is listed. One with no amount yet comes back with amountDue null, so the admin can set it.
         const list = (churches ?? [])
             .map((c) => {
                 const r = byChurch.get(c.id);
                 return r
-                    ? { ...r, churchName: c.name }
+                    ? { ...r, churchName: c.name, lastPaymentAt: lastPaid.get(r.id) ?? null }
                     : {
                           id: null,
                           churchId: c.id,
