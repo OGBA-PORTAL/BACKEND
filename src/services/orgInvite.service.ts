@@ -53,9 +53,13 @@ export async function resolveInvite(token: string) {
 /** An outside candidate signs up from the link: an active account, a login number, and membership of the organisation. */
 export async function registerOutsider(
     token: string,
-    input: { firstName: string; lastName: string; password: string },
+    input: { firstName: string; lastName: string; password: string; rankId?: string | null },
 ) {
     const { organisationId } = await resolveInvite(token);
+    if (input.rankId) {
+        const { data: rank } = await supabase.from('ranks').select('id').eq('id', input.rankId).maybeSingle();
+        if (!rank) throw new AppError('Choose your current rank from the list.', 400);
+    }
     const { data: raNumber, error: numErr } = await supabase.rpc('next_org_number', { p_org: organisationId });
     if (numErr || typeof raNumber !== 'string')
         throw new AppError('Could not complete sign-up. Please try again.', 503);
@@ -69,7 +73,7 @@ export async function registerOutsider(
             role: 'EXTERNAL',
             status: 'ACTIVE',
             churchId: null,
-            rankId: null,
+            rankId: input.rankId ?? null,
         })
         .select('id')
         .single();
@@ -108,6 +112,8 @@ export interface Participant {
     kind: 'OUTSIDER' | 'MEMBER';
     joinedAt: string;
     status: string;
+    rankId: string | null;
+    rankName: string | null;
 }
 
 export async function listParticipants(orgId: string): Promise<Participant[]> {
@@ -120,12 +126,14 @@ export async function listParticipants(orgId: string): Promise<Participant[]> {
     if (rows.length === 0) return [];
     const { data: users } = await supabase
         .from('users')
-        .select('id, firstName, lastName, raNumber, role, status')
+        .select('id, firstName, lastName, raNumber, role, status, rankId')
         .in(
             'id',
             rows.map((r) => r.userId),
         );
     const byId = new Map((users ?? []).map((u) => [u.id as string, u]));
+    const { data: ranks } = await supabase.from('ranks').select('id, name');
+    const rankName = new Map((ranks ?? []).map((r) => [r.id as string, r.name as string]));
     return rows.flatMap((r) => {
         const u = byId.get(r.userId);
         if (!u) return [];
@@ -139,6 +147,8 @@ export async function listParticipants(orgId: string): Promise<Participant[]> {
                 kind: u.role === 'EXTERNAL' || u.role === 'ORG_ADMIN' ? ('OUTSIDER' as const) : ('MEMBER' as const),
                 joinedAt: r.createdAt,
                 status: u.status,
+                rankId: u.rankId ?? null,
+                rankName: u.rankId ? (rankName.get(u.rankId) ?? null) : null,
             },
         ];
     });
@@ -171,17 +181,73 @@ export async function resetOutsiderPassword(orgId: string, userId: string) {
     return tempPassword;
 }
 
-/** Takes someone out of the organisation. Their account and past results stay; they just lose access to its exams. */
-export async function removeParticipant(orgId: string, userId: string) {
+/** What happened to the account when someone was taken out. */
+export type RemovalOutcome = 'ERASED' | 'LOCKED' | 'REMOVED';
+
+/**
+ * Takes someone out of the organisation. An outside account that belongs nowhere else is wiped (login, results,
+ * entries) as if it never existed. If it has paid money we must keep that record, so the account is locked instead:
+ * the login stops working. Association members only lose access to the organisation; their own account is untouched.
+ * `admin` selects the admin path (system admin only) instead of the candidate path.
+ */
+export async function removeParticipant(orgId: string, userId: string, opts: { admin?: boolean } = {}) {
     const { data: link } = await supabase
         .from('organisation_members')
         .select('id, memberRole')
         .eq('organisationId', orgId)
         .eq('userId', userId)
         .maybeSingle();
-    if (!link) throw new AppError('Participant not found', 404);
-    if (link.memberRole === 'ADMIN') throw new AppError('Admins are managed by the association.', 403);
+    if (!link) throw new AppError(opts.admin ? 'Admin not found' : 'Participant not found', 404);
+    if (opts.admin && link.memberRole !== 'ADMIN') throw new AppError('That person is not an admin here.', 400);
+    if (!opts.admin && link.memberRole === 'ADMIN') throw new AppError('Admins are managed by the association.', 403);
+
+    const { data: user } = await supabase.from('users').select('id, role').eq('id', userId).maybeSingle();
     await supabase.from('organisation_members').delete().eq('id', link.id);
+    if (!user || (user.role !== 'EXTERNAL' && user.role !== 'ORG_ADMIN')) return 'REMOVED' as RemovalOutcome;
+
+    const { data: others } = await supabase.from('organisation_members').select('id').eq('userId', userId).limit(1);
+    if ((others ?? []).length > 0) return 'REMOVED' as RemovalOutcome; // still belongs to another organisation
+
+    const { data: paid } = await supabase
+        .from('online_payments')
+        .select('id')
+        .eq('payerId', userId)
+        .in('status', ['PAID', 'REVIEW'])
+        .limit(1);
+    if ((paid ?? []).length > 0) {
+        // the money record has to stay; the account just cannot be used any more
+        await supabase.from('users').update({ status: 'SUSPENDED' }).eq('id', userId);
+        return 'LOCKED' as RemovalOutcome;
+    }
+    await supabase.from('online_payments').delete().eq('payerId', userId); // unpaid checkouts only
+    const { error } = await supabase.from('users').delete().eq('id', userId);
+    if (error) {
+        await supabase.from('users').update({ status: 'SUSPENDED' }).eq('id', userId);
+        return 'LOCKED' as RemovalOutcome;
+    }
+    return 'ERASED' as RemovalOutcome;
+}
+
+/** An organisation admin (or the system admin) corrects an outside candidate's current rank. */
+export async function setParticipantRank(orgId: string, userId: string, rankId: string | null) {
+    const { data: link } = await supabase
+        .from('organisation_members')
+        .select('memberRole')
+        .eq('organisationId', orgId)
+        .eq('userId', userId)
+        .maybeSingle();
+    const { data: user } = link
+        ? await supabase.from('users').select('id, role').eq('id', userId).maybeSingle()
+        : { data: null };
+    if (!user) throw new AppError('Participant not found', 404);
+    if (user.role !== 'EXTERNAL' || link?.memberRole !== 'PARTICIPANT')
+        throw new AppError('Only outside candidates can be changed here. Members keep their association rank.', 403);
+    if (rankId) {
+        const { data: rank } = await supabase.from('ranks').select('id').eq('id', rankId).maybeSingle();
+        if (!rank) throw new AppError('That rank does not exist.', 400);
+    }
+    const { error } = await supabase.from('users').update({ rankId }).eq('id', userId);
+    if (error) throw new AppError('Could not change the rank.', 500);
 }
 
 /** The organisations an admin runs, for the portal header and links. */

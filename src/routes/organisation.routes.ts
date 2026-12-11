@@ -35,6 +35,20 @@ router.post(
     invites.resetPassword,
 );
 router.delete('/:id/participants/:userId', ...orgStaff, validate({ params: v.orgParticipantParams }), invites.remove);
+router.patch(
+    '/:id/participants/:userId',
+    ...orgStaff,
+    validate({ params: v.orgParticipantParams, body: v.participantRankBody }),
+    invites.setRank,
+);
+router.delete(
+    '/:id/admins/:userId',
+    restrictTo('SYSTEM_ADMIN'),
+    validate({ params: v.orgParticipantParams }),
+    invites.removeAdmin,
+);
+router.get('/:id/promotions/preview', ...orgStaff, validate({ params: v.idParams }), invites.previewPromotions);
+router.post('/:id/promotions', ...orgStaff, validate({ params: v.idParams }), invites.runPromotions);
 router.post('/', restrictTo('SYSTEM_ADMIN'), validate({ body: v.createOrganisationBody }), ctrl.create);
 router.patch(
     '/:id',

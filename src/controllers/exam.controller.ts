@@ -26,6 +26,11 @@ export const createExam = catchAsync(async (req: Request, res: Response, next: N
         if (problem) return next(new AppError(problem, 400));
     }
 
+    if (org !== null && rankId) {
+        const { data: rank } = await supabase.from('ranks').select('id').eq('id', rankId).maybeSingle();
+        if (!rank) return next(new AppError('That rank does not exist.', 400));
+    }
+
     if (org === null) {
         if (!rankId) return next(new AppError('Choose the rank this exam is for.', 400));
         // One live exam per rank. COMPLETED exams are archived (their results stay), so they don't block a new cycle (B6).
@@ -52,8 +57,8 @@ export const createExam = catchAsync(async (req: Request, res: Response, next: N
         .from('exams')
         .insert({
             title,
-            // an organisation's exam sits outside the rank ladder: no rank, and it never promotes anyone
-            rankId: org === null ? rankId : null,
+            // an organisation's exam may be for a rank (candidates then see it only at the rank below); none = open to all
+            rankId: rankId ?? null,
             organisationId: org,
             fee: org === null ? null : (fee ?? null),
             duration,
@@ -266,7 +271,11 @@ export const getPublishedExams = catchAsync(async (req: Request, res: Response, 
     const payCtx = await accessContext(req.user);
 
     // Flatten the attempt count into a plain number
-    const examsWithCount = ((exams ?? []) as unknown as ExamRow[]).map((exam) => ({
+    // an organisation's ranked exam is only shown to someone whose next rank it is
+    const visible = ((exams ?? []) as unknown as ExamRow[]).filter(
+        (e) => !e.organisationId || !e.ranks || checkExamEligibility(memberRankLevel, e.ranks.level ?? 1).eligible,
+    );
+    const examsWithCount = visible.map((exam) => ({
         ...exam,
         // an organisation's exam sits outside the rank ladder and the association's dues and exam-fee rules
         access: exam.organisationId
@@ -275,9 +284,10 @@ export const getPublishedExams = catchAsync(async (req: Request, res: Response, 
                   orgEntries.get(String(exam.id)),
               )
             : accessFor(payCtx, { title: String(exam.title ?? ''), rankLevel: exam.ranks?.level ?? null }),
-        eligibility: exam.organisationId
-            ? { eligible: true }
-            : checkExamEligibility(memberRankLevel, exam.ranks?.level ?? 1),
+        eligibility:
+            exam.organisationId && !exam.ranks
+                ? { eligible: true }
+                : checkExamEligibility(memberRankLevel, exam.ranks?.level ?? 1),
         attemptCount: Array.isArray(exam.exam_attempts) ? (exam.exam_attempts[0]?.count ?? 0) : 0,
         exam_attempts: undefined,
     }));
@@ -356,7 +366,10 @@ export const updateExam = catchAsync(async (req: Request, res: Response, next: N
     if (examDate !== undefined) updatePayload.examDate = examDate;
     const { data: current } = await supabase.from('exams').select('organisationId').eq('id', id).maybeSingle();
     const isOrgExam = !!current?.organisationId;
-    if (rankId !== undefined && !isOrgExam) updatePayload.rankId = rankId; // an organisation's exam has no rank
+    if (rankId !== undefined) {
+        if (!isOrgExam && !rankId) return next(new AppError('Choose the rank this exam is for.', 400));
+        updatePayload.rankId = rankId; // an organisation's exam may clear it (open to everyone)
+    }
     if (fee !== undefined && isOrgExam) {
         const { data: o } = await supabase
             .from('organisations')
