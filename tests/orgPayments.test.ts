@@ -496,3 +496,130 @@ describe('publishing an organisation exam and the organisation badge', () => {
         expect((await as(officer).get('/me')).body.data.user.organisations).toBeUndefined();
     });
 });
+
+describe('ranks in an organisation', () => {
+    const ranks = [
+        { id: 'r3', name: 'Senior Intern', level: 3 },
+        { id: 'r4', name: 'Envoy', level: 4 },
+        { id: 'r5', name: 'Special Envoy', level: 5 },
+    ];
+    const rankedExam = (id: string, r: (typeof ranks)[number]) => ({
+        id,
+        title: r.name,
+        status: 'PUBLISHED',
+        organisationId: 'A',
+        rankId: r.id,
+        ranks: r,
+        fee: null,
+        questionCount: 2,
+        duration: 30,
+        passMark: 50,
+        resultsReleased: true,
+    });
+    beforeEach(() => {
+        db.tables.ranks = ranks.map((r) => ({ ...r }));
+        db.tables.exams.push(rankedExam('e4', ranks[1]), rankedExam('e5', ranks[2]));
+    });
+    const ids = (r: { body: { data: { exams: { id: string }[] } } }) => r.body.data.exams.map((e) => e.id).sort();
+
+    it('a candidate sees only the exam for their next rank, plus exams open to everyone', async () => {
+        const dean3 = (await as({ ...outsider, ranks: { level: 3 } }).get('/exams/published')) as never;
+        expect(ids(dean3)).toEqual(['e4', 'free', 'paid']);
+        const unranked = (await as({ ...outsider, ranks: null }).get('/exams/published')) as never;
+        expect(ids(unranked)).toEqual(['free', 'paid']);
+    });
+    it('an organisation admin can make an exam for a rank, or clear it again', async () => {
+        const made = await as(adminA).post('/exams', {
+            title: 'Envoy test',
+            duration: 30,
+            passMark: 50,
+            questionCount: 5,
+            rankId: '11111111-1111-4111-8111-111111111111',
+        });
+        expect(made.status).toBe(400); // no such rank
+        db.tables.ranks.push({ id: '11111111-1111-4111-8111-111111111111', name: 'Dean', level: 7 });
+        const ok = await as(adminA).post('/exams', {
+            title: 'Dean test',
+            duration: 30,
+            passMark: 50,
+            questionCount: 5,
+            rankId: '11111111-1111-4111-8111-111111111111',
+        });
+        expect(ok.status).toBe(201);
+        expect(ok.body.data.exam.rankId).toBe('11111111-1111-4111-8111-111111111111');
+        const cleared = await as(adminA).patch(`/exams/${ok.body.data.exam.id}`, { rankId: null });
+        expect(cleared.body.data.exam.rankId).toBeNull();
+    });
+    it('only an admin of the organisation changes a candidate’s rank, and only an outside candidate’s', async () => {
+        const url = '/organisations/A/participants/xa';
+        const r = '22222222-2222-4222-8222-222222222222';
+        db.tables.ranks.push({ id: r, name: 'Intern', level: 2 });
+        expect((await as(adminB).patch(url, { rankId: r })).status).toBe(404); // not their organisation
+        expect((await as(outsider).patch(url, { rankId: r })).status).toBe(403);
+        expect((await as(adminA).patch(url, { rankId: r })).status).toBe(200);
+        expect(db.tables.users.find((u) => u.id === 'xa')?.rankId).toBe(r);
+    });
+    it('promotes outside candidates who passed, once, and the association run ignores them', async () => {
+        db.tables.users.find((u) => u.id === 'xa')!.rankId = 'r3';
+        db.tables.attempts = [];
+        db.tables.exam_attempts.push({
+            id: 'at1',
+            userId: 'xa',
+            examId: 'e4',
+            status: 'SUBMITTED',
+            passed: true,
+            assessedAt: '2026-01-01',
+            isWithheld: false,
+        });
+        const { buildPromotionPlan } = await import('../src/services/promotion.service.js');
+        expect((await buildPromotionPlan()).lines).toHaveLength(0); // association run never touches them
+        const preview = await as(adminA).get('/organisations/A/promotions/preview');
+        expect(preview.body.data.promotions.map((p: { toRank: string }) => p.toRank)).toEqual(['Envoy']);
+        expect((await as(adminB).post('/organisations/A/promotions')).status).toBe(404);
+        expect((await as(adminA).post('/organisations/A/promotions')).body.data.promoted).toBe(1);
+        expect(db.tables.users.find((u) => u.id === 'xa')?.rankId).toBe('r4');
+        expect((await as(adminA).post('/organisations/A/promotions')).body.data.promoted).toBe(0);
+    });
+});
+
+describe('removing people', () => {
+    it('removing a candidate deletes their login and everything of theirs, as if they never joined', async () => {
+        const res = await as(adminA).delete('/organisations/A/participants/xa2');
+        expect(res.body.data.outcome).toBe('ERASED');
+        expect(db.tables.users.find((u) => u.id === 'xa2')).toBeUndefined();
+        expect(db.tables.organisation_members.find((m) => m.userId === 'xa2')).toBeUndefined();
+    });
+    it('a candidate who has paid is locked out instead, because the money record must stay', async () => {
+        db.tables.online_payments.push({ id: 'p1', payerId: 'xa2', status: 'PAID', organisationId: 'A' });
+        const res = await as(adminA).delete('/organisations/A/participants/xa2');
+        expect(res.body.data.outcome).toBe('LOCKED');
+        expect(db.tables.users.find((u) => u.id === 'xa2')?.status).toBe('SUSPENDED');
+        expect(db.tables.organisation_members.find((m) => m.userId === 'xa2')).toBeUndefined();
+    });
+    it('someone who is still in another organisation keeps their account', async () => {
+        db.tables.organisation_members.push({
+            id: 'm9',
+            organisationId: 'B',
+            userId: 'xa2',
+            memberRole: 'PARTICIPANT',
+        });
+        const res = await as(adminA).delete('/organisations/A/participants/xa2');
+        expect(res.body.data.outcome).toBe('REMOVED');
+        expect(db.tables.users.find((u) => u.id === 'xa2')).toBeDefined();
+    });
+    it('only the system admin removes an organisation admin, and their login goes with them', async () => {
+        expect((await as(adminA).delete('/organisations/A/participants/aa')).status).toBe(403);
+        expect((await as(adminA).delete('/organisations/A/admins/aa')).status).toBe(403);
+        db.tables.users.push({
+            id: 'aa',
+            firstName: 'Ola',
+            lastName: 'Ife',
+            raNumber: 'EXT/CONF/2026/0100',
+            role: 'ORG_ADMIN',
+        });
+        const res = await as(sysadmin).delete('/organisations/A/admins/aa');
+        expect(res.body.data.outcome).toBe('ERASED');
+        expect(db.tables.users.find((u) => u.id === 'aa')).toBeUndefined();
+        expect((await as(sysadmin).delete('/organisations/A/admins/xa')).status).toBe(400); // not an admin here
+    });
+});

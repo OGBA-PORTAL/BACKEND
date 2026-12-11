@@ -59,7 +59,7 @@ export const registerMembersBody = z.object({
     members: z.array(memberRow).min(1, 'Add at least one member').max(300, 'At most 300 members at a time'),
 });
 
-export const selfRegisterBody = z.object({ firstName: name, lastName: name, password });
+export const selfRegisterBody = z.object({ firstName: name, lastName: name, password, rankId: id.nullish() });
 
 const isoDate = z.string().datetime({ offset: true }).nullish();
 export const programmeTypes = [
@@ -193,7 +193,7 @@ export const createExamBody = z.object({
     organisationId: id.optional(),
     fee: examFee,
 });
-export const updateExamBody = z.object({ ...examFields, rankId: id, fee: examFee }).partial();
+export const updateExamBody = z.object({ ...examFields, rankId: id.nullable(), fee: examFee }).partial();
 export const examStatusBody = z.object({ status: z.enum(['DRAFT', 'PUBLISHED', 'COMPLETED', 'PAUSED']) });
 
 const option = z.string().trim().min(1).max(500);
@@ -328,6 +328,7 @@ export const orgAdminBody = z.object({
 });
 export const orgInviteTokenParams = z.object({ token: z.string().trim().min(10).max(100) });
 export const orgParticipantParams = z.object({ id, userId: id });
+export const participantRankBody = z.object({ rankId: id.nullable() });
 export const payoutBody = z.object({
     amount: z.coerce.number().positive().max(1_000_000_000),
     reference: z.string().trim().min(2).max(100),

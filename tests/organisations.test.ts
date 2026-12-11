@@ -456,7 +456,10 @@ describe('invite links and candidate sign-up', () => {
         expect((await as(adminA).post('/organisations/A/participants/aa/reset-password')).status).toBe(403);
         expect((await as(adminA).post('/organisations/A/participants/xb/reset-password')).status).toBe(404); // belongs to B
         expect((await as(adminA).del('/organisations/A/participants/aa')).status).toBe(403);
-        expect((await as(adminA).del('/organisations/A/participants/xa')).status).toBe(204);
+        const gone = await as(adminA).del('/organisations/A/participants/xa');
+        expect(gone.status).toBe(200);
+        expect(gone.body.data.outcome).toBe('ERASED'); // the account itself is wiped
+        expect(db.tables.users.find((u) => u.id === 'xa')).toBeUndefined();
         expect((await as(outsiderA).post('/exams/eA/attempt')).status).toBe(404); // lost access
     });
     it('the admin sees which organisations they run', async () => {

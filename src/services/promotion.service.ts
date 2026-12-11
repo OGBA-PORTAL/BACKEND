@@ -13,6 +13,7 @@ interface UserRow {
     raNumber: string;
     rankId: string | null;
     churchId: string | null;
+    role?: string;
 }
 
 export interface PromotionLine {
@@ -28,7 +29,9 @@ export interface PromotionLine {
 }
 
 /** Everyone who qualifies right now, with names and ranks for the preview, and a count of passes that do not apply. */
-export async function buildPromotionPlan(): Promise<{ lines: PromotionLine[]; skipped: Plan['skipped'] }> {
+export async function buildPromotionPlan(
+    organisationId: string | null = null,
+): Promise<{ lines: PromotionLine[]; skipped: Plan['skipped'] }> {
     const { data: attempts } = await supabase
         .from('exam_attempts')
         .select('id, userId, examId, status, passed, assessedAt, isWithheld')
@@ -40,8 +43,8 @@ export async function buildPromotionPlan(): Promise<{ lines: PromotionLine[]; sk
     const userIds = [...new Set(list.map((a) => a.userId))];
     const examIds = [...new Set(list.map((a) => a.examId))];
     const [{ data: users }, { data: exams }, { data: ranks }] = await Promise.all([
-        supabase.from('users').select('id, firstName, lastName, raNumber, rankId, churchId').in('id', userIds),
-        supabase.from('exams').select('id, rankId, resultsReleased').in('id', examIds),
+        supabase.from('users').select('id, firstName, lastName, raNumber, rankId, churchId, role').in('id', userIds),
+        supabase.from('exams').select('id, rankId, resultsReleased, organisationId').in('id', examIds),
         supabase.from('ranks').select('id, name, level'),
     ]);
     const rankById = new Map(((ranks ?? []) as RankRow[]).map((r) => [r.id, r]));
@@ -54,6 +57,9 @@ export async function buildPromotionPlan(): Promise<{ lines: PromotionLine[]; sk
         const e = examById.get(a.examId);
         const examRank = e?.rankId ? rankById.get(e.rankId) : undefined;
         if (!u || !e || !examRank) continue;
+        // the association promotes its own members on its own exams; an organisation promotes only its outside candidates
+        if ((e.organisationId ?? null) !== organisationId) continue;
+        if (organisationId ? u.role !== 'EXTERNAL' : u.role === 'EXTERNAL') continue;
         candidates.push({
             attemptId: a.id,
             userId: a.userId,
@@ -91,7 +97,7 @@ export async function buildPromotionPlan(): Promise<{ lines: PromotionLine[]; sk
  */
 export async function applyPromotions(
     lines: PromotionLine[],
-    ctx: { programmeId: string; programmeTitle: string; actorId: string },
+    ctx: { programmeId: string | null; programmeTitle: string; actorId: string },
 ): Promise<PromotionLine[]> {
     const done: PromotionLine[] = [];
     for (const l of lines) {
