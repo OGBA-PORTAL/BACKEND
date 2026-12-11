@@ -197,12 +197,23 @@ export const updateExamBody = z.object({ ...examFields, rankId: id, fee: examFee
 export const examStatusBody = z.object({ status: z.enum(['DRAFT', 'PUBLISHED', 'COMPLETED', 'PAUSED']) });
 
 const option = z.string().trim().min(1).max(500);
-const question = z.object({
-    text: z.string().trim().min(1).max(2000),
-    options: z.object({ A: option, B: option, C: option, D: option }),
-    correctAnswer: z.enum(['A', 'B', 'C', 'D']),
-    points: z.coerce.number().int().min(1).max(100).optional(),
-});
+/** A question has three or four options: D may be left out, but then it cannot be the answer. */
+const question = z
+    .object({
+        text: z.string().trim().min(1).max(2000),
+        options: z.object({
+            A: option,
+            B: option,
+            C: option,
+            D: z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), option.optional()),
+        }),
+        correctAnswer: z.enum(['A', 'B', 'C', 'D']),
+        points: z.coerce.number().int().min(1).max(100).optional(),
+    })
+    .refine((q) => q.correctAnswer !== 'D' || !!q.options.D, {
+        message: 'The answer is D but option D is empty',
+        path: ['correctAnswer'],
+    });
 export const questionBody = question;
 export type QuestionInput = z.infer<typeof question>;
 export const batchQuestionsBody = z.object({ questions: z.array(question).min(1).max(500) });
