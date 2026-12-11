@@ -271,5 +271,13 @@ export const examFeesQuery = z.object({
     search: z.string().trim().max(60).optional(),
     churchId: z.string().trim().min(1).optional(),
 });
-export const examFeeUsersBody = z.object({ userIds: z.array(id).min(1, 'Choose at least one member').max(300) });
+const instalment = z.enum(['FULL', 'HALF', 'QUARTER']).default('FULL');
+/** Paying online: the browser sends a share (never an amount); the server works out the money. */
+export const startPaymentBody = z.object({ instalment }).optional();
+export const examFeeUsersBody = z.object({
+    userIds: z.array(id).min(1, 'Choose at least one member').max(300),
+    instalment,
+});
+export const allowExamsBody = z.object({ allow: z.boolean() });
+export const examFeeUserParams = z.object({ userId: id });
 export const examFeeRateBody = z.object({ amount: z.number().min(0).max(10_000_000) });

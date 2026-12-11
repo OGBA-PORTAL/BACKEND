@@ -29,3 +29,35 @@ export function checkoutProblem(
         return `Paid ${checkout.amount} ${checkout.currency}, expected ${toDecimalString(Number(expected.amount))}.`;
     return null;
 }
+
+// ---------- part payments ----------
+/** The shares a payer may choose. Fixed on purpose: the browser sends a code, never an amount. */
+export const INSTALMENTS = ['FULL', 'HALF', 'QUARTER'] as const;
+export type Instalment = (typeof INSTALMENTS)[number];
+const SHARE: Record<Exclude<Instalment, 'FULL'>, number> = { HALF: 0.5, QUARTER: 0.25 };
+
+/**
+ * What one instalment charges: FULL is the whole balance; HALF and QUARTER are that share of the total due, but never
+ * more than is still owed (so the last instalment cannot overpay). Zero when nothing is owed.
+ */
+export function instalmentAmount(due: number, paid: number, code: Instalment = 'FULL'): number {
+    const owed = toCents(amountOwed(due, paid));
+    if (owed <= 0) return 0;
+    if (code === 'FULL') return owed / 100;
+    return Math.min(owed, Math.round(toCents(due) * SHARE[code])) / 100;
+}
+
+/** The choices to offer: the full balance always, and a share only while it is smaller than the balance. */
+export function availableInstalments(due: number, paid: number): { code: Instalment; amount: number }[] {
+    const owed = amountOwed(due, paid);
+    if (owed <= 0) return [];
+    const out: { code: Instalment; amount: number }[] = [];
+    for (const code of ['QUARTER', 'HALF'] as const) {
+        const amount = instalmentAmount(due, paid, code);
+        if (amount > 0 && amount < owed) out.push({ code, amount });
+    }
+    return [...out, { code: 'FULL', amount: owed }];
+}
+
+/** Part paid: some money in, but not all. Only such items can be unlocked by hand. */
+export const isPartPaid = (due: number, paid: number): boolean => toCents(paid) > 0 && toCents(paid) < toCents(due);

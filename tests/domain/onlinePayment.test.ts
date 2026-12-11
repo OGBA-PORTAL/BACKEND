@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { amountOwed, checkoutProblem, sameAmount, toDecimalString } from '../../src/domain/onlinePayment.js';
+import {
+    amountOwed,
+    availableInstalments,
+    checkoutProblem,
+    instalmentAmount,
+    isPartPaid,
+    sameAmount,
+    toDecimalString,
+} from '../../src/domain/onlinePayment.js';
 
 describe('online payment rules', () => {
     it('sends money as a two-decimal string, never a float', () => {
@@ -24,5 +32,32 @@ describe('online payment rules', () => {
         expect(checkoutProblem(expected, { ...ok, amount: '4999.00' })).toMatch(/expected 5000.00/);
         expect(checkoutProblem(expected, { ...ok, currency: 'USD' })).toMatch(/expected NGN/);
         expect(checkoutProblem(expected, { ...ok, reference: 'other' })).toMatch(/different payment/);
+    });
+});
+
+describe('instalments', () => {
+    it('FULL charges the balance; HALF and QUARTER are shares of the total due', () => {
+        expect(instalmentAmount(50000, 0, 'FULL')).toBe(50000);
+        expect(instalmentAmount(50000, 0, 'HALF')).toBe(25000);
+        expect(instalmentAmount(50000, 0, 'QUARTER')).toBe(12500);
+    });
+    it('never charges more than is still owed, and nothing when settled', () => {
+        expect(instalmentAmount(50000, 40000, 'HALF')).toBe(10000);
+        expect(instalmentAmount(50000, 50000, 'HALF')).toBe(0);
+        expect(instalmentAmount(50000, 60000, 'FULL')).toBe(0);
+    });
+    it('rounds to the kobo', () => {
+        expect(instalmentAmount(3333.33, 0, 'HALF')).toBe(1666.67);
+    });
+    it('offers a share only while it is smaller than the balance', () => {
+        expect(availableInstalments(50000, 0).map((o) => o.code)).toEqual(['QUARTER', 'HALF', 'FULL']);
+        expect(availableInstalments(50000, 30000).map((o) => o.code)).toEqual(['QUARTER', 'FULL']);
+        expect(availableInstalments(50000, 45000).map((o) => o.code)).toEqual(['FULL']);
+        expect(availableInstalments(50000, 50000)).toEqual([]);
+    });
+    it('part paid means some, not all', () => {
+        expect(isPartPaid(5000, 0)).toBe(false);
+        expect(isPartPaid(5000, 1000)).toBe(true);
+        expect(isPartPaid(5000, 5000)).toBe(false);
     });
 });

@@ -2,7 +2,8 @@ import { Request } from 'express';
 import { env } from '../config/env.js';
 import { supabase } from '../config/supabase.js';
 import { duesBlockExam } from '../domain/dues.js';
-import { DEFAULT_RATES, FeeRate, nextExamLevel, rateFor } from '../domain/examFees.js';
+import { DEFAULT_RATES, FeeRate, feeUsable, nextExamLevel, rateFor } from '../domain/examFees.js';
+import { amountOwed, Instalment, instalmentAmount, isPartPaid } from '../domain/onlinePayment.js';
 import { isAssociationLevel } from '../domain/roles.js';
 import { AppError } from '../utils/AppError.js';
 import { logAudit } from '../utils/auditLogger.js';
@@ -30,8 +31,10 @@ interface FeeRow {
     rankLevel: number;
     category: string;
     amount: number;
+    amountPaid: number;
     status: 'PENDING' | 'PAID';
     attemptId: string | null;
+    allowedAt?: string | null;
     [key: string]: unknown;
 }
 
@@ -113,7 +116,11 @@ export async function ensureFees(members: MemberRow[]): Promise<FeeRow[]> {
         if (!level || !rate) continue;
         const existing = have.get(m.id);
         if (existing && existing.rankLevel === level) {
-            if (existing.status === 'PENDING' && Number(existing.amount) !== rate.amount) {
+            if (
+                existing.status === 'PENDING' &&
+                Number(existing.amountPaid) === 0 &&
+                Number(existing.amount) !== rate.amount
+            ) {
                 await supabase
                     .from('exam_fees')
                     .update({ amount: rate.amount, category: rate.category })
@@ -122,7 +129,7 @@ export async function ensureFees(members: MemberRow[]): Promise<FeeRow[]> {
             } else result.push(existing);
             continue;
         }
-        if (existing && existing.status === 'PENDING') {
+        if (existing && existing.status === 'PENDING' && Number(existing.amountPaid) === 0) {
             // they were promoted since: the open voucher was for an older rank
             await supabase.from('exam_fees').delete().eq('id', existing.id).eq('status', 'PENDING');
         }
@@ -134,6 +141,7 @@ export async function ensureFees(members: MemberRow[]): Promise<FeeRow[]> {
                 rankLevel: level,
                 category: rate.category,
                 amount: rate.amount,
+                amountPaid: 0,
                 status: 'PENDING',
                 createdAt: new Date().toISOString(),
             })
@@ -147,7 +155,10 @@ export async function ensureFees(members: MemberRow[]): Promise<FeeRow[]> {
 function describeFee(m: MemberRow, f: FeeRow | undefined, rates: FeeRate[], top: number) {
     const level = nextExamLevel(rankOf(m)?.level ?? null, top);
     const rate = level ? rateFor(level, rates) : null;
-    const paid = !!f && f.rankLevel === level && f.status === 'PAID';
+    const mine = !!f && f.rankLevel === level ? f : undefined;
+    const paid = mine?.status === 'PAID';
+    const paidSoFar = mine ? Number(mine.amountPaid) : 0;
+    const part = !!mine && !paid && isPartPaid(Number(mine.amount), paidSoFar);
     return {
         id: m.id,
         firstName: m.firstName,
@@ -157,7 +168,9 @@ function describeFee(m: MemberRow, f: FeeRow | undefined, rates: FeeRate[], top:
         nextLevel: level,
         category: rate?.category ?? null,
         amount: rate?.amount ?? 0,
-        status: !level ? 'NO_EXAM' : !rate ? 'FREE' : paid ? 'PAID' : 'UNPAID',
+        amountPaid: paidSoFar,
+        allowed: !!mine?.allowedAt,
+        status: !level ? 'NO_EXAM' : !rate ? 'FREE' : paid ? 'PAID' : part ? 'PART' : 'UNPAID',
     } as const;
 }
 
@@ -218,6 +231,7 @@ export async function listFees(
 
     // church-wide totals (all members, not just this page)
     let unpaid = 0;
+    let part = 0;
     let owed = 0;
     let paidCount = 0;
     for (let from = 0; ; from += PAGE) {
@@ -240,6 +254,9 @@ export async function listFees(
             if (d.status === 'UNPAID') {
                 unpaid += 1;
                 owed += d.amount;
+            } else if (d.status === 'PART') {
+                part += 1;
+                owed += amountOwed(d.amount, d.amountPaid);
             } else if (d.status === 'PAID') paidCount += 1;
         }
         if (batch.length < PAGE) break;
@@ -249,7 +266,7 @@ export async function listFees(
         total: count ?? rows.length,
         page,
         pageSize: size,
-        summary: { unpaid, paid: paidCount, owed },
+        summary: { unpaid, part, paid: paidCount, owed },
     };
 }
 
@@ -322,15 +339,26 @@ export async function listPaidFees(
     return { rows, total: count ?? rows.length, page, pageSize: size, summary: { count: total, sum } };
 }
 
-/** One checkout for the unpaid exam fees of the chosen members. The total is worked out here, never sent by the browser. */
-export async function startExamFeePayment(req: Request, userIds: string[]) {
+/**
+ * One checkout for the exam fees of the chosen members: the full balance of each, or an instalment of each. The total
+ * is worked out here, never sent by the browser, and what each member is charged is saved so settling applies exactly it.
+ */
+export async function startExamFeePayment(req: Request, userIds: string[], instalment: Instalment = 'FULL') {
     const ids = [...new Set(userIds)];
     const members = await loadMembers(ids);
     assertPayable(req.user, members, ids);
     const fees = await ensureFees(members);
     const pending = fees.filter((f) => f.status === 'PENDING');
     if (pending.length === 0) throw new AppError('The exam fees for these members are already paid.', 400);
-    const total = pending.reduce((sum, f) => sum + Number(f.amount), 0);
+    const itemAmounts: Record<string, number> = {};
+    for (const f of pending) {
+        const part = instalmentAmount(Number(f.amount), Number(f.amountPaid), instalment);
+        if (part > 0) itemAmounts[f.id] = part;
+    }
+    const charged = pending.filter((f) => itemAmounts[f.id] !== undefined);
+    const total = Math.round(Object.values(itemAmounts).reduce((sum, n) => sum + Math.round(n * 100), 0)) / 100;
+    if (charged.length === 0 || total <= 0)
+        throw new AppError('The exam fees for these members are already paid.', 400);
     const churchId = isAssociationLevel(req.user.role) ? (members[0]?.churchId ?? null) : req.user.churchId;
     return beginCheckout(req, {
         purpose: 'EXAM_FEES',
@@ -338,8 +366,10 @@ export async function startExamFeePayment(req: Request, userIds: string[]) {
         amount: total,
         churchId,
         programmeId: null,
-        label: `Exam fees for ${pending.length} member${pending.length === 1 ? '' : 's'}`,
-        items: pending.map((f) => f.id),
+        label: `Exam fees for ${charged.length} member${charged.length === 1 ? '' : 's'}${instalment === 'FULL' ? '' : ' (part payment)'}`,
+        items: charged.map((f) => f.id),
+        itemAmounts,
+        instalment,
     });
 }
 
@@ -351,16 +381,23 @@ export async function recordExamFees(req: Request, userIds: string[]) {
     const fees = await ensureFees(members);
     const pending = fees.filter((f) => f.status === 'PENDING');
     if (pending.length === 0) throw new AppError('The exam fees for these members are already paid.', 400);
-    const { error } = await supabase
-        .from('exam_fees')
-        .update({ status: 'PAID', paidMethod: 'MANUAL', recordedBy: req.user.id, paidAt: new Date().toISOString() })
-        .in(
-            'id',
-            pending.map((f) => f.id),
-        )
-        .eq('status', 'PENDING');
-    if (error) throw new AppError('Could not record the payment.', 500);
-    const total = pending.reduce((sum, f) => sum + Number(f.amount), 0);
+    // each voucher is settled for its own price, so every update carries that voucher's amount
+    const paidAt = new Date().toISOString();
+    for (const f of pending) {
+        const { error } = await supabase
+            .from('exam_fees')
+            .update({
+                status: 'PAID',
+                amountPaid: Number(f.amount),
+                paidMethod: 'MANUAL',
+                recordedBy: req.user.id,
+                paidAt,
+            })
+            .eq('id', f.id)
+            .eq('status', 'PENDING');
+        if (error) throw new AppError('Could not record the payment.', 500);
+    }
+    const total = pending.reduce((sum, f) => sum + Number(f.amount) - Number(f.amountPaid), 0);
     await logAudit({
         userId: req.user.id,
         action: 'EXAM_FEE_RECORD',
@@ -381,7 +418,11 @@ export interface Access {
     feeId?: string;
     /** What would unlock it, for the page to offer a Pay button. */
     needs?: 'DUES' | 'EXAM_FEE';
+    /** What is still owed. */
     amount?: number;
+    /** The fee's full price and what is already paid, so the page can offer part payments. */
+    price?: number;
+    paid?: number;
     /** The member's fee for this exam is paid and will be used when they start. */
     feePaid?: boolean;
 }
@@ -396,12 +437,15 @@ export async function accessContext(user: AuthUser) {
         if (y) {
             const { data: row } = await supabase
                 .from('church_dues')
-                .select('amountDue, amountPaid')
+                .select('amountDue, amountPaid, examsAllowedAt')
                 .eq('duesYearId', y.id)
                 .eq('churchId', user.churchId)
                 .maybeSingle();
             if (duesBlockExam(true, row ?? null)) {
-                duesProblem = `Your church's ${year} annual dues are not paid yet. Ask your church admin to pay them.`;
+                duesProblem =
+                    row && isPartPaid(Number(row.amountDue), Number(row.amountPaid))
+                        ? `Your church has paid part of its ${year} annual dues (${money(Number(row.amountPaid))} of ${money(Number(row.amountDue))}). The rest must be paid, or the association must allow exams, before you can start.`
+                        : `Your church's ${year} annual dues are not paid yet. Ask your church admin to pay them.`;
             }
         }
     }
@@ -418,12 +462,34 @@ export function accessFor(ctx: AccessContext, exam: { title?: string; rankLevel?
     if (!exam.rankLevel) return { ok: true };
     const rate = rateFor(exam.rankLevel, ctx.rates);
     if (!rate || rate.amount <= 0) return { ok: true };
-    const voucher = ctx.vouchers.find((v) => v.rankLevel === exam.rankLevel && v.status === 'PAID');
-    if (voucher) return { ok: true, feeId: voucher.id, feePaid: true, amount: Number(voucher.amount) };
+    const voucher = ctx.vouchers.find((v) => v.rankLevel === exam.rankLevel);
+    if (
+        voucher &&
+        feeUsable({
+            amount: Number(voucher.amount),
+            amountPaid: Number(voucher.amountPaid),
+            allowedAt: voucher.allowedAt,
+        })
+    ) {
+        return { ok: true, feeId: voucher.id, feePaid: voucher.status === 'PAID', amount: Number(voucher.amount) };
+    }
+    if (voucher && isPartPaid(Number(voucher.amount), Number(voucher.amountPaid))) {
+        const left = amountOwed(Number(voucher.amount), Number(voucher.amountPaid));
+        return {
+            ok: false,
+            needs: 'EXAM_FEE',
+            amount: left,
+            price: Number(voucher.amount),
+            paid: Number(voucher.amountPaid),
+            reason: `Part of the exam fee is paid (${money(Number(voucher.amountPaid))} of ${money(Number(voucher.amount))}). Pay the remaining ${money(left)}, or ask the association to allow your exam.`,
+        };
+    }
     return {
         ok: false,
         needs: 'EXAM_FEE',
         amount: rate.amount,
+        price: rate.amount,
+        paid: 0,
         reason: `The exam fee of ${money(rate.amount)} is not paid yet. Your church admin can pay it for you.`,
     };
 }
@@ -453,4 +519,47 @@ export async function updateRate(req: Request, id: string, amount: number) {
         req,
     });
     return data;
+}
+
+// ---------- the association lets a part-paid member sit ----------
+
+/** Association only: let one member sit their exam although their exam fee is only part paid (or take that back). */
+export async function allowExamFor(req: Request, userId: string, allow: boolean) {
+    if (!isAssociationLevel(req.user.role)) throw new AppError('Only the association can allow an exam.', 403);
+    const { data: fee } = await supabase
+        .from('exam_fees')
+        .select('*')
+        .eq('userId', userId)
+        .is('attemptId', null)
+        .maybeSingle();
+    if (!fee) {
+        if (allow) throw new AppError('Nothing has been paid yet. Only a part-paid fee can be allowed.', 409);
+        return { allowed: false };
+    }
+    if (allow && !isPartPaid(Number(fee.amount), Number(fee.amountPaid))) {
+        throw new AppError(
+            Number(fee.amountPaid) >= Number(fee.amount)
+                ? 'The fee is fully paid, so no permission is needed.'
+                : 'Nothing has been paid yet. Only a part-paid fee can be allowed.',
+            409,
+        );
+    }
+    const { error } = await supabase
+        .from('exam_fees')
+        .update(
+            allow
+                ? { allowedBy: req.user.id, allowedAt: new Date().toISOString() }
+                : { allowedBy: null, allowedAt: null },
+        )
+        .eq('id', fee.id);
+    if (error) throw new AppError('Could not change the permission.', 500);
+    await logAudit({
+        userId: req.user.id,
+        action: allow ? 'EXAM_FEE_ALLOW' : 'EXAM_FEE_ALLOW_WITHDRAW',
+        resource: 'exam_fees',
+        resourceId: fee.id,
+        details: { member: userId, paid: Number(fee.amountPaid), price: Number(fee.amount) },
+        req,
+    });
+    return { allowed: allow };
 }
