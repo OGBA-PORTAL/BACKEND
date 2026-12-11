@@ -1,6 +1,6 @@
 /** Rules for online payments. Pure. */
 
-export type OnlinePurpose = 'DUES' | 'REGISTRATION' | 'TEAM' | 'EXAM_FEES';
+export type OnlinePurpose = 'DUES' | 'REGISTRATION' | 'TEAM' | 'EXAM_FEES' | 'ORG_EXAM';
 export type OnlineStatus = 'PENDING' | 'PAID' | 'EXPIRED' | 'REVIEW';
 
 const toCents = (v: number | string): number => Math.round(Number(v) * 100);
@@ -61,3 +61,35 @@ export function availableInstalments(due: number, paid: number): { code: Instalm
 
 /** Part paid: some money in, but not all. Only such items can be unlocked by hand. */
 export const isPartPaid = (due: number, paid: number): boolean => toCents(paid) > 0 && toCents(paid) < toCents(due);
+
+// ---------- organisation exams ----------
+/**
+ * How a paid organisation exam splits: our fee per head comes out of the price, never more than the price, and the
+ * organisation is owed the rest. Computed in kobo so the two parts always add back to the price exactly.
+ */
+export function splitOrgPayment(price: number, feePerHead: number): { platformFee: number; orgAmount: number } {
+    const total = toCents(price);
+    const fee = Math.min(Math.max(toCents(feePerHead), 0), total);
+    return { platformFee: fee / 100, orgAmount: (total - fee) / 100 };
+}
+
+/** An exam's price is either free or at least our fee per head (otherwise the organisation would earn nothing or less). */
+export function orgExamPriceProblem(price: number | null | undefined, feePerHead: number): string | null {
+    const p = Number(price ?? 0);
+    if (p <= 0) return null;
+    if (toCents(p) < toCents(feePerHead))
+        return `The price must be free or at least ₦${Number(feePerHead).toLocaleString('en-NG')}, the portal fee per candidate.`;
+    return null;
+}
+
+/** What we owe an organisation: its ledger rows added up (charges positive, payouts negative). */
+export const ledgerBalance = (rows: { amount: number | string }[]): number =>
+    rows.reduce((sum, r) => sum + toCents(r.amount), 0) / 100;
+
+/** A payout can be recorded only up to what is owed. Returns the problem, if any. */
+export function payoutProblem(amount: number, balance: number): string | null {
+    if (!(amount > 0)) return 'Enter an amount above zero.';
+    if (toCents(amount) > toCents(balance))
+        return `That is more than is owed. The organisation's balance is ₦${Number(balance).toLocaleString('en-NG')}.`;
+    return null;
+}

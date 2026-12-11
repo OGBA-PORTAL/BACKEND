@@ -1,3 +1,4 @@
+import { assertOrgExamPaid } from '../services/orgExam.service.js';
 import { canSitExam } from '../domain/orgScope.js';
 import { membershipsOf } from '../services/orgMembership.service.js';
 import { toOptionViews } from '../utils/options.js';
@@ -138,8 +139,10 @@ export const startAttempt = catchAsync(async (req: Request, res: Response, next:
     }
 
     // New sitting only: unpaid annual dues of the member's church, or an unpaid exam fee, stop it here (resuming is never blocked)
+    // An organisation's exam skips the association's dues and exam fees; it has its own price instead.
+    if (exam.organisationId) await assertOrgExamPaid(userId, { id: examId, fee: exam.fee ?? null });
     const feeId = exam.organisationId
-        ? undefined // an organisation's exam: association dues and exam fees do not apply
+        ? undefined
         : await assertCanStart(req.user, { title: exam.title, rankLevel: examRankLevel });
 
     // --- RANDOMIZATION MAGIC ---

@@ -1,3 +1,6 @@
+import { startOrgExamPayment } from '../services/orgExam.service.js';
+import { orgExamAccess, myEntries } from '../services/orgExam.service.js';
+import { orgExamPriceProblem } from '../domain/onlinePayment.js';
 import { logAudit } from '../utils/auditLogger.js';
 import { checkExamEligibility } from '../domain/eligibility.js';
 import { canSitExam, examScopeFor } from '../domain/orgScope.js';
@@ -16,6 +19,11 @@ export const createExam = catchAsync(async (req: Request, res: Response, next: N
     const scope = examScopeFor(req.user, organisationId);
     if (!scope) return next(new AppError('Choose which organisation this exam is for.', 400));
     const org = scope.organisationId;
+    if (org !== null) {
+        const { data: o } = await supabase.from('organisations').select('feePerHead').eq('id', org).single();
+        const problem = orgExamPriceProblem(fee, Number(o?.feePerHead ?? 0));
+        if (problem) return next(new AppError(problem, 400));
+    }
 
     if (org === null) {
         if (!rankId) return next(new AppError('Choose the rank this exam is for.', 400));
@@ -249,6 +257,12 @@ export const getAllExams = catchAsync(async (req: Request, res: Response, next: 
     });
 });
 
+// 5b. Candidate pays for an organisation exam (POST /exams/:examId/pay)
+export const payForExam = catchAsync(async (req: Request, res: Response) => {
+    const result = await startOrgExamPayment(req, String(req.params.examId));
+    res.status(201).json({ status: 'success', data: result });
+});
+
 // 6. Get Published Exams (Student View)
 /** An exam row as returned by the published-exams query (rank joined, attempt count aggregated). */
 interface ExamRow {
@@ -269,6 +283,7 @@ export const getPublishedExams = catchAsync(async (req: Request, res: Response, 
 
     // Association exams are for association accounts; an organisation's exam only for that organisation's members.
     const memberOrgs = (await membershipsOf(req.user.id)).member;
+    const orgEntries = await myEntries(req.user.id);
     const exams = ((allExams ?? []) as unknown as { organisationId?: string | null }[]).filter((e) =>
         canSitExam(req.user, e, memberOrgs),
     );
@@ -283,7 +298,10 @@ export const getPublishedExams = catchAsync(async (req: Request, res: Response, 
         ...exam,
         // an organisation's exam sits outside the rank ladder and the association's dues and exam-fee rules
         access: exam.organisationId
-            ? { ok: true }
+            ? orgExamAccess(
+                  { id: String(exam.id), fee: (exam.fee as number | null) ?? null },
+                  orgEntries.get(String(exam.id)),
+              )
             : accessFor(payCtx, { title: String(exam.title ?? ''), rankLevel: exam.ranks?.level ?? null }),
         eligibility: exam.organisationId
             ? { eligible: true }
@@ -367,7 +385,16 @@ export const updateExam = catchAsync(async (req: Request, res: Response, next: N
     const { data: current } = await supabase.from('exams').select('organisationId').eq('id', id).maybeSingle();
     const isOrgExam = !!current?.organisationId;
     if (rankId !== undefined && !isOrgExam) updatePayload.rankId = rankId; // an organisation's exam has no rank
-    if (fee !== undefined && isOrgExam) updatePayload.fee = fee;
+    if (fee !== undefined && isOrgExam) {
+        const { data: o } = await supabase
+            .from('organisations')
+            .select('feePerHead')
+            .eq('id', current!.organisationId)
+            .single();
+        const problem = orgExamPriceProblem(fee, Number(o?.feePerHead ?? 0));
+        if (problem) return next(new AppError(problem, 400));
+        updatePayload.fee = fee;
+    }
 
     const { data: updated, error } = await supabase
         .from('exams')

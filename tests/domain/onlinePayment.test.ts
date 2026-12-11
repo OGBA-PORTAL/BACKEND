@@ -5,7 +5,11 @@ import {
     checkoutProblem,
     instalmentAmount,
     isPartPaid,
+    ledgerBalance,
+    orgExamPriceProblem,
+    payoutProblem,
     sameAmount,
+    splitOrgPayment,
     toDecimalString,
 } from '../../src/domain/onlinePayment.js';
 
@@ -59,5 +63,33 @@ describe('instalments', () => {
         expect(isPartPaid(5000, 0)).toBe(false);
         expect(isPartPaid(5000, 1000)).toBe(true);
         expect(isPartPaid(5000, 5000)).toBe(false);
+    });
+});
+
+describe('organisation exam money', () => {
+    it('our fee per head comes out of the price and the two parts add back to it', () => {
+        expect(splitOrgPayment(2500, 300)).toEqual({ platformFee: 300, orgAmount: 2200 });
+        expect(splitOrgPayment(2500, 0)).toEqual({ platformFee: 0, orgAmount: 2500 });
+        const odd = splitOrgPayment(1999.99, 250.5);
+        expect(odd.platformFee + odd.orgAmount).toBeCloseTo(1999.99, 2);
+    });
+    it('the fee never exceeds the price', () => {
+        expect(splitOrgPayment(200, 300)).toEqual({ platformFee: 200, orgAmount: 0 });
+    });
+    it('a price is free or covers our fee', () => {
+        expect(orgExamPriceProblem(0, 300)).toBeNull();
+        expect(orgExamPriceProblem(null, 300)).toBeNull();
+        expect(orgExamPriceProblem(300, 300)).toBeNull();
+        expect(orgExamPriceProblem(299, 300)).toMatch(/at least ₦300/);
+    });
+    it('the balance is charges less payouts, to the kobo', () => {
+        expect(ledgerBalance([{ amount: 2200 }, { amount: 2200 }, { amount: -3000 }])).toBe(1400);
+        expect(ledgerBalance([{ amount: 0.1 }, { amount: 0.2 }])).toBe(0.3);
+        expect(ledgerBalance([])).toBe(0);
+    });
+    it('a payout cannot exceed what is owed', () => {
+        expect(payoutProblem(1400, 1400)).toBeNull();
+        expect(payoutProblem(1400.01, 1400)).toMatch(/more than is owed/);
+        expect(payoutProblem(0, 1400)).toMatch(/above zero/);
     });
 });

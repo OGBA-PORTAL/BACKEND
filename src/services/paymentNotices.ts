@@ -49,6 +49,7 @@ export async function announcePayment(pay: Paid): Promise<void> {
             DUES: 'annual dues',
             REGISTRATION: 'programme fee',
             TEAM: 'team fee',
+            ORG_EXAM: 'your exam',
         };
         if (pay.payerId) {
             await NotificationService.notifyUser({

@@ -98,6 +98,13 @@ router.post(
 // Delete a specific question
 router.route('/:examId/questions/:id').delete(staff, ownsExamParam, questionController.deleteQuestion);
 
+// Pay for an organisation's exam (the price and split are worked out on the server)
+router.post(
+    '/:examId/pay',
+    restrictTo('RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN', 'EXTERNAL'),
+    examController.payForExam,
+);
+
 // --- Student Attempt Routes (Dynamic) ---
 // POST /exams/:examId/attempt — start or resume
 router.post(

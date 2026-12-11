@@ -17,6 +17,7 @@ import { AppError } from '../utils/AppError.js';
 import { logAudit } from '../utils/auditLogger.js';
 import { BachsEvent, createCheckout, getCheckout, onlinePaymentsEnabled } from './bachs.service.js';
 import { applyExamFees } from './examFeeLedger.js';
+import { applyOrgExam } from './orgExam.service.js';
 import { announcePayment } from './paymentNotices.js';
 import { getProgramme, loadMembers } from './programmeAccess.js';
 
@@ -33,6 +34,8 @@ interface Payment {
     checkoutId: string | null;
     items?: string[] | null;
     itemAmounts?: Record<string, number> | null;
+    organisationId?: string | null;
+    orgAmount?: number | null;
     [key: string]: unknown;
 }
 
@@ -121,6 +124,10 @@ export interface CheckoutRequest {
     itemAmounts?: Record<string, number>;
     /** The share the payer chose, kept for the record. */
     instalment?: Instalment;
+    /** An organisation's exam: whose it is, our fee, and what the organisation is owed. Fixed here, at checkout. */
+    organisationId?: string;
+    platformFee?: number;
+    orgAmount?: number;
 }
 
 /** Records the payment, starts a Bachs checkout for it and returns where to send the payer. */
@@ -140,6 +147,9 @@ export async function beginCheckout(req: Request, c: CheckoutRequest) {
         items: c.items ?? null,
         itemAmounts: c.itemAmounts ?? null,
         instalment: c.instalment ?? 'FULL',
+        organisationId: c.organisationId ?? null,
+        platformFee: c.platformFee ?? null,
+        orgAmount: c.orgAmount ?? null,
         idempotencyKey: `ogba-checkout-${id}`, // saved before the call, so a retry reuses it
         status: 'PENDING',
         createdAt: new Date().toISOString(),
@@ -177,7 +187,8 @@ export async function startPayment(
 ) {
     if (!onlinePaymentsEnabled())
         throw new AppError('Online payment is not set up yet. Please pay the association directly.', 503);
-    if (purpose === 'EXAM_FEES') throw new AppError('Exam fees are paid from the Exam fees page.', 400);
+    if (purpose === 'EXAM_FEES' || purpose === 'ORG_EXAM')
+        throw new AppError('This is paid from the exam itself.', 400);
     const t = await resolveTarget(req, purpose, targetId);
     if (t.amount <= 0) throw new AppError('Nothing is owed here. It is already paid.', 400);
     const amount = instalmentAmount(t.due, t.paid, instalment);
@@ -196,6 +207,8 @@ export async function startPayment(
 async function applyToLedger(pay: Payment): Promise<'applied' | 'nothing-owed' | 'partial'> {
     const amount = Number(pay.amount);
     const now = new Date().toISOString();
+
+    if (pay.purpose === 'ORG_EXAM') return applyOrgExam(pay);
 
     if (pay.purpose === 'DUES') {
         const { data: row } = await supabase.from('church_dues').select('*').eq('id', pay.targetId).single();
