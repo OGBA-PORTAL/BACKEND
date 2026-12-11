@@ -3,6 +3,7 @@ import { supabase } from '../config/supabase.js';
 import { ratesProblem } from '../domain/examFees.js';
 import { isAssociationLevel } from '../domain/roles.js';
 import {
+    allowExamFor,
     feeStatuses,
     listFees,
     listPaidFees,
@@ -49,7 +50,7 @@ export const statuses = catchAsync(async (req: Request, res: Response) => {
 
 /** POST /exam-fees/pay — one checkout for the chosen members. */
 export const pay = catchAsync(async (req: Request, res: Response) => {
-    const result = await startExamFeePayment(req, req.body.userIds);
+    const result = await startExamFeePayment(req, req.body.userIds, req.body.instalment);
     res.status(201).json({ status: 'success', data: result });
 });
 
@@ -73,4 +74,9 @@ export const changeRate = catchAsync(async (req: Request, res: Response) => {
     );
     if (problem) throw new AppError(problem, 400);
     res.json({ status: 'success', data: { rate: await updateRate(req, target.id, req.body.amount) } });
+});
+
+/** PATCH /exam-fees/:userId/allow — the association lets a part-paid member sit (or withdraws it). */
+export const allow = catchAsync(async (req: Request, res: Response) => {
+    res.json({ status: 'success', data: await allowExamFor(req, String(req.params.userId), req.body.allow) });
 });

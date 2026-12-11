@@ -8,9 +8,13 @@ const router = express.Router();
 router.use(auth.protect);
 
 // Who may pay what is decided in the service (a member pays their own fee, a church admin their church's)
-router.post('/dues/:id', validate({ params: v.idParams }), ctrl.startFor('DUES'));
-router.post('/registrations/:id', validate({ params: v.idParams }), ctrl.startFor('REGISTRATION'));
-router.post('/teams/:id', validate({ params: v.idParams }), ctrl.startFor('TEAM'));
+router.post('/dues/:id', validate({ params: v.idParams, body: v.startPaymentBody }), ctrl.startFor('DUES'));
+router.post(
+    '/registrations/:id',
+    validate({ params: v.idParams, body: v.startPaymentBody }),
+    ctrl.startFor('REGISTRATION'),
+);
+router.post('/teams/:id', validate({ params: v.idParams, body: v.startPaymentBody }), ctrl.startFor('TEAM'));
 router.get('/status', validate({ query: v.paymentStatusQuery }), ctrl.getStatus);
 router.get('/mine', ctrl.listMine);
 router.get('/:id/receipt', validate({ params: v.receiptParams }), ctrl.getReceipt);

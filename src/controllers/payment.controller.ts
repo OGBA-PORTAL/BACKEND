@@ -11,7 +11,7 @@ import { catchAsync } from '../utils/catchAsync.js';
 /** POST /payments/{dues|registrations|teams}/:id — start paying what is owed; returns the Bachs checkout address. */
 export const startFor = (purpose: OnlinePurpose) =>
     catchAsync(async (req: Request, res: Response) => {
-        const result = await startPayment(req, purpose, String(req.params.id));
+        const result = await startPayment(req, purpose, String(req.params.id), req.body?.instalment ?? 'FULL');
         res.status(201).json({ status: 'success', data: result });
     });
 

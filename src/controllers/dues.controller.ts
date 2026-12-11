@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { supabase } from '../config/supabase.js';
 import { duesStatus, duesTotals, DuesStatus } from '../domain/dues.js';
+import { isPartPaid } from '../domain/onlinePayment.js';
 import { isAssociationLevel } from '../domain/roles.js';
 import { AppError } from '../utils/AppError.js';
 import { catchAsync } from '../utils/catchAsync.js';
@@ -220,6 +221,40 @@ export const adjustDues = catchAsync(async (req: Request, res: Response) => {
         req,
     });
     res.json({ status: 'success', data: { paymentStatus: status } });
+});
+
+/** PATCH /dues/rows/:rowId/allow-exams — the association lets a part-paid church's members sit exams this year (or takes that back). */
+export const allowExams = catchAsync(async (req: Request, res: Response) => {
+    if (!isAssociationLevel(req.user.role)) throw new AppError('Only the association can allow exams.', 403);
+    const { data: row } = await supabase.from('church_dues').select('*').eq('id', String(req.params.rowId)).single();
+    if (!row) throw new AppError('Not found', 404);
+    const allow: boolean = req.body.allow;
+    if (allow && !isPartPaid(Number(row.amountDue), Number(row.amountPaid))) {
+        throw new AppError(
+            Number(row.amountPaid) >= Number(row.amountDue)
+                ? 'The dues are fully paid, so no permission is needed.'
+                : 'Nothing has been paid yet. Only part-paid dues can be allowed.',
+            409,
+        );
+    }
+    const { error } = await supabase
+        .from('church_dues')
+        .update(
+            allow
+                ? { examsAllowedBy: req.user.id, examsAllowedAt: new Date().toISOString() }
+                : { examsAllowedBy: null, examsAllowedAt: null },
+        )
+        .eq('id', row.id);
+    if (error) throw new AppError('Could not change the permission.', 500);
+    await logAudit({
+        userId: req.user.id,
+        action: allow ? 'DUES_ALLOW_EXAMS' : 'DUES_ALLOW_EXAMS_WITHDRAW',
+        resource: 'dues',
+        resourceId: row.id,
+        details: { paid: Number(row.amountPaid), due: Number(row.amountDue) },
+        req,
+    });
+    res.json({ status: 'success', data: { allowed: allow } });
 });
 
 export const recordDuesPayment = catchAsync(async (req: Request, res: Response) => {

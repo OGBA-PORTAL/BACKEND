@@ -43,3 +43,8 @@ export function ratesProblem(rates: FeeRate[]): string | null {
     }
     return null;
 }
+
+/** Can this voucher be used to start an exam? Fully paid, or part paid and allowed by the association. */
+export function feeUsable(f: { amount: number; amountPaid: number; allowedAt?: string | null }): boolean {
+    return Number(f.amountPaid) >= Number(f.amount) || !!f.allowedAt;
+}

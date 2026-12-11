@@ -25,6 +25,7 @@ vi.mock('../src/services/bachs.service.js', async (orig) => ({
 const bachs = await import('../src/services/bachs.service.js');
 const feeCtrl = await import('../src/controllers/examFee.controller.js');
 const payCtrl = await import('../src/controllers/payment.controller.js');
+const duesCtrl = await import('../src/controllers/dues.controller.js');
 const attempts = await import('../src/controllers/attempt.controller.js');
 const exams = await import('../src/controllers/exam.controller.js');
 const { errorHandler } = await import('../src/middleware/errorHandler.js');
@@ -47,6 +48,9 @@ const as = (user: Record<string, unknown>) => {
     app.get('/payments/:id/receipt', payCtrl.getReceipt);
     app.post('/pay', feeCtrl.pay);
     app.post('/record', feeCtrl.record);
+    app.patch('/fees/:userId/allow', feeCtrl.allow);
+    app.patch('/dues-rows/:rowId/allow-exams', duesCtrl.allowExams);
+    app.post('/payments/dues/:id', payCtrl.startFor('DUES'));
     app.patch('/rates/:id', feeCtrl.changeRate);
     app.post('/exams/:examId/attempt', attempts.startAttemptByExamId);
     app.get('/published', exams.getPublishedExams);
@@ -560,5 +564,154 @@ describe('telling people, receipts and statuses', () => {
         });
         const res = await request(as({ id: 'new', role: 'RA', churchId: 'c1', rankId: null })).get('/published');
         expect(res.body.data.exams[0].access).toMatchObject({ ok: true, feePaid: true, amount: 2000 });
+    });
+});
+
+describe('part payments and the association permission', () => {
+    const newbie = { id: 'new', role: 'RA', churchId: 'c1', rankId: null };
+    const exam = {
+        id: 'e1',
+        title: 'Intern exam',
+        status: 'PUBLISHED',
+        rankId: 'r1',
+        ranks: { level: 1 },
+        questionCount: 1,
+        duration: 30,
+        examDate: null,
+    };
+    const start = () => request(as(newbie)).post('/exams/e1/attempt').send({});
+    let ev = 0;
+    /** Bachs confirms the latest checkout for the amount it was made for. */
+    const settleLatest = async () => {
+        const pay = db.tables.online_payments[db.tables.online_payments.length - 1];
+        const chk = `chk_${db.tables.online_payments.length}`;
+        getCheckout.mockResolvedValue({
+            checkout_id: chk,
+            checkout_url: '',
+            status: 'completed',
+            reference: pay.id as string,
+            amount: Number(pay.amount).toFixed(2),
+            currency: 'NGN',
+        });
+        return deliver({
+            id: `evt_part_${++ev}`,
+            type: 'collection.succeeded',
+            created_at: new Date().toISOString(),
+            organization_id: 'a',
+            data: { checkout_id: chk, reference: pay.id, charge_id: `ch_${ev}` },
+        });
+    };
+    const payExam = (body: object) => request(as(admin1)).post('/pay').send(body);
+
+    beforeEach(() => {
+        db.tables.exams.push(exam);
+        db.tables.questions.push({ id: 'q1', examId: 'e1', text: 'Q', options: ['a', 'b'], type: 'MCQ', points: 1 });
+    });
+
+    it('a half payment charges half the fee and leaves the rest owing; a second one completes it', async () => {
+        const res = await payExam({ userIds: ['new'], instalment: 'HALF' });
+        expect(res.status).toBe(201);
+        expect(res.body.data.amount).toBe(1000);
+        expect(db.tables.online_payments[0]).toMatchObject({ instalment: 'HALF', amount: 1000 });
+        await settleLatest();
+        expect(fees()[0]).toMatchObject({ amountPaid: 1000, status: 'PENDING' });
+        const list = await request(as(admin1)).get('/fees');
+        expect(list.body.data.rows.find((r: { id: string }) => r.id === 'new')).toMatchObject({
+            status: 'PART',
+            amountPaid: 1000,
+        });
+        // the rest: the full balance is now 1000
+        const rest = await payExam({ userIds: ['new'] });
+        expect(rest.body.data.amount).toBe(1000);
+        await settleLatest();
+        expect(fees()[0]).toMatchObject({ amountPaid: 2000, status: 'PAID', paidMethod: 'ONLINE' });
+    });
+    it('the browser cannot choose the amount, only a share', async () => {
+        const res = await payExam({ userIds: ['si'], instalment: 'QUARTER', amount: 1 });
+        expect(res.body.data.amount).toBe(750); // a quarter of 3,000
+        expect((await payExam({ userIds: ['si'], instalment: 'TENTH' })).status).toBeGreaterThanOrEqual(400);
+    });
+    it('a part-paid fee still blocks the exam, and says how much is left', async () => {
+        await payExam({ userIds: ['new'], instalment: 'HALF' });
+        await settleLatest();
+        const res = await start();
+        expect(res.status).toBe(402);
+        expect(res.body.message).toMatch(/Part of the exam fee is paid/);
+    });
+    it('the association can allow a part-paid member in, and take it back', async () => {
+        await payExam({ userIds: ['new'], instalment: 'HALF' });
+        await settleLatest();
+        expect((await request(as(officer)).patch('/fees/new/allow').send({ allow: true })).status).toBe(200);
+        expect(fees()[0].allowedAt).toBeTruthy();
+        await request(as(officer)).patch('/fees/new/allow').send({ allow: false });
+        expect((await start()).status).toBe(402);
+        await request(as(officer)).patch('/fees/new/allow').send({ allow: true });
+        expect((await start()).status).toBe(201);
+        expect(fees()[0].attemptId).toBe(db.tables.exam_attempts[0].id); // the voucher is used up
+    });
+    it('only the association can allow; nothing paid or fully paid needs none', async () => {
+        await request(as(admin1)).get('/fees'); // creates the voucher
+        expect((await request(as(officer)).patch('/fees/new/allow').send({ allow: true })).status).toBe(409);
+        await payExam({ userIds: ['new'], instalment: 'HALF' });
+        await settleLatest();
+        expect((await request(as(admin1)).patch('/fees/new/allow').send({ allow: true })).status).toBe(403);
+        await payExam({ userIds: ['new'] });
+        await settleLatest();
+        expect((await request(as(officer)).patch('/fees/new/allow').send({ allow: true })).status).toBe(409);
+        expect((await start()).status).toBe(201); // fully paid: straight in
+    });
+
+    describe('annual dues', () => {
+        const year = new Date().getFullYear();
+        beforeEach(async () => {
+            db.tables.dues_years.push({ id: 'y1', year, amount: 0 });
+            db.tables.church_dues.push({
+                id: 'd1',
+                duesYearId: 'y1',
+                churchId: 'c1',
+                amountDue: 50000,
+                amountPaid: 0,
+                paymentStatus: 'PENDING',
+            });
+            db.tables.dues_payments = [];
+            await request(as(officer))
+                .post('/record')
+                .send({ userIds: ['new'] }); // their own exam fee is settled
+        });
+        it('a half payment records half; the church stays blocked until the rest or a permission', async () => {
+            const res = await request(as(admin1)).post('/payments/dues/d1').send({ instalment: 'HALF' });
+            expect(res.status).toBe(201);
+            expect(res.body.data.amount).toBe(25000);
+            await settleLatest();
+            expect(db.tables.church_dues[0]).toMatchObject({ amountPaid: 25000, paymentStatus: 'PENDING' });
+            const blocked = await start();
+            expect(blocked.status).toBe(402);
+            expect(blocked.body.message).toMatch(/paid part of its/);
+        });
+        it('the association can allow the whole church in, and withdraw it', async () => {
+            await request(as(admin1)).post('/payments/dues/d1').send({ instalment: 'QUARTER' });
+            await settleLatest();
+            expect((await request(as(admin1)).patch('/dues-rows/d1/allow-exams').send({ allow: true })).status).toBe(
+                403,
+            );
+            expect((await request(as(officer)).patch('/dues-rows/d1/allow-exams').send({ allow: true })).status).toBe(
+                200,
+            );
+            expect((await start()).status).toBe(201);
+            db.tables.exam_attempts.length = 0;
+            fees()[0].attemptId = null;
+            await request(as(sysadmin)).patch('/dues-rows/d1/allow-exams').send({ allow: false });
+            expect((await start()).status).toBe(402);
+        });
+        it('permission needs a part payment: nothing paid and fully paid are refused', async () => {
+            expect((await request(as(officer)).patch('/dues-rows/d1/allow-exams').send({ allow: true })).status).toBe(
+                409,
+            );
+            db.tables.church_dues[0].amountPaid = 50000;
+            expect((await request(as(officer)).patch('/dues-rows/d1/allow-exams').send({ allow: true })).status).toBe(
+                409,
+            );
+            expect((await start()).status).toBe(201); // fully paid: straight in
+        });
     });
 });

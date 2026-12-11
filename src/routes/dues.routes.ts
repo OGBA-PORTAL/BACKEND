@@ -26,6 +26,12 @@ router.post(
     validate({ params: v.duesRowParams, body: v.duesPaymentBody }),
     ctrl.recordDuesPayment,
 );
+router.patch(
+    '/rows/:rowId/allow-exams',
+    association,
+    validate({ params: v.duesRowParams, body: v.allowExamsBody }),
+    ctrl.allowExams,
+);
 router.get('/rows/:rowId/payments', association, validate({ params: v.duesRowParams }), ctrl.listDuesPayments);
 
 export default router;

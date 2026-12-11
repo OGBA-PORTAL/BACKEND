@@ -2,7 +2,14 @@ import { Request } from 'express';
 import { env } from '../config/env.js';
 import { supabase } from '../config/supabase.js';
 import { duesStatus } from '../domain/dues.js';
-import { amountOwed, checkoutProblem, OnlinePurpose, toDecimalString } from '../domain/onlinePayment.js';
+import {
+    amountOwed,
+    checkoutProblem,
+    Instalment,
+    instalmentAmount,
+    OnlinePurpose,
+    toDecimalString,
+} from '../domain/onlinePayment.js';
 import { isPaid, paymentStatusAfter } from '../domain/programmes.js';
 import { isAssociationLevel } from '../domain/roles.js';
 import { logger } from '../lib/logger.js';
@@ -25,11 +32,16 @@ interface Payment {
     status: 'PENDING' | 'PAID' | 'EXPIRED' | 'REVIEW';
     checkoutId: string | null;
     items?: string[] | null;
+    itemAmounts?: Record<string, number> | null;
     [key: string]: unknown;
 }
 
 interface Target {
+    /** What is still owed. */
     amount: number;
+    /** The full amount due and what is already paid, so an instalment can be worked out. */
+    due: number;
+    paid: number;
     churchId: string | null;
     programmeId: string | null;
     label: string;
@@ -49,6 +61,8 @@ async function resolveTarget(req: Request, purpose: OnlinePurpose, targetId: str
         const { data: year } = await supabase.from('dues_years').select('year').eq('id', row.duesYearId).single();
         return {
             amount: amountOwed(Number(row.amountDue), Number(row.amountPaid)),
+            due: Number(row.amountDue),
+            paid: Number(row.amountPaid),
             churchId: row.churchId,
             programmeId: null,
             label: `Annual dues ${year?.year ?? ''}`.trim(),
@@ -68,6 +82,8 @@ async function resolveTarget(req: Request, purpose: OnlinePurpose, targetId: str
         if (!own && !church && !isAssociationLevel(user.role)) throw forbid();
         return {
             amount: amountOwed(Number(p.fee), Number(reg.amountPaid)),
+            due: Number(p.fee),
+            paid: Number(reg.amountPaid),
             churchId: member?.churchId ?? null,
             programmeId: p.id,
             label: `${p.title} fee`,
@@ -84,6 +100,8 @@ async function resolveTarget(req: Request, purpose: OnlinePurpose, targetId: str
     }
     return {
         amount: amountOwed(Number(p.fee), Number(team.amountPaid)),
+        due: Number(p.fee),
+        paid: Number(team.amountPaid),
         churchId: team.churchId,
         programmeId: p.id,
         label: `${p.title} team fee`,
@@ -99,6 +117,10 @@ export interface CheckoutRequest {
     label: string;
     /** For a payment that covers several things (one id each), e.g. exam fees for a group of members. */
     items?: string[];
+    /** What each item in `items` is charged (exam fee id -> amount), so settling applies exactly this. */
+    itemAmounts?: Record<string, number>;
+    /** The share the payer chose, kept for the record. */
+    instalment?: Instalment;
 }
 
 /** Records the payment, starts a Bachs checkout for it and returns where to send the payer. */
@@ -116,6 +138,8 @@ export async function beginCheckout(req: Request, c: CheckoutRequest) {
         amount: c.amount,
         currency: env.BACHS_CURRENCY,
         items: c.items ?? null,
+        itemAmounts: c.itemAmounts ?? null,
+        instalment: c.instalment ?? 'FULL',
         idempotencyKey: `ogba-checkout-${id}`, // saved before the call, so a retry reuses it
         status: 'PENDING',
         createdAt: new Date().toISOString(),
@@ -144,14 +168,28 @@ export async function beginCheckout(req: Request, c: CheckoutRequest) {
     return { reference: id, checkoutUrl: checkout.checkout_url, amount: c.amount, currency: env.BACHS_CURRENCY };
 }
 
-/** Starts a Bachs checkout for what is still owed on one due, registration or team. */
-export async function startPayment(req: Request, purpose: OnlinePurpose, targetId: string) {
+/** Starts a Bachs checkout for an instalment (the full balance by default) of one due, registration or team. */
+export async function startPayment(
+    req: Request,
+    purpose: OnlinePurpose,
+    targetId: string,
+    instalment: Instalment = 'FULL',
+) {
     if (!onlinePaymentsEnabled())
         throw new AppError('Online payment is not set up yet. Please pay the association directly.', 503);
     if (purpose === 'EXAM_FEES') throw new AppError('Exam fees are paid from the Exam fees page.', 400);
     const t = await resolveTarget(req, purpose, targetId);
     if (t.amount <= 0) throw new AppError('Nothing is owed here. It is already paid.', 400);
-    return beginCheckout(req, { purpose, targetId, ...t });
+    const amount = instalmentAmount(t.due, t.paid, instalment);
+    return beginCheckout(req, {
+        purpose,
+        targetId,
+        amount,
+        churchId: t.churchId,
+        programmeId: t.programmeId,
+        label: instalment === 'FULL' ? t.label : `${t.label} (part payment)`,
+        instalment,
+    });
 }
 
 /** The same ledger entries the manual "record payment" screens make, attributed to the payer. */
@@ -205,7 +243,7 @@ async function applyToLedger(pay: Payment): Promise<'applied' | 'nothing-owed' |
         return 'applied';
     }
 
-    if (pay.purpose === 'EXAM_FEES') return applyExamFees(pay.id, pay.payerId, pay.items ?? []);
+    if (pay.purpose === 'EXAM_FEES') return applyExamFees(pay.id, pay.payerId, pay.items ?? [], pay.itemAmounts);
 
     const { data: team } = await supabase.from('programme_teams').select('*').eq('id', pay.targetId).single();
     if (!team) throw new AppError('Team missing', 500);

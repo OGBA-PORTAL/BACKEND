@@ -28,6 +28,12 @@ router.post(
     validate({ body: v.examFeeUsersBody }),
     ctrl.record,
 );
+router.patch(
+    '/:userId/allow',
+    auth.restrictTo('SYSTEM_ADMIN', 'ASSOCIATION_OFFICER'),
+    validate({ params: v.examFeeUserParams, body: v.allowExamsBody }),
+    ctrl.allow,
+);
 router.get('/rates', ctrl.rates);
 router.patch(
     '/rates/:id',
