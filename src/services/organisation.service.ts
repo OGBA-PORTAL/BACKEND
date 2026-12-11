@@ -35,6 +35,80 @@ export async function listOrganisations() {
     }));
 }
 
+/**
+ * Deletes an organisation that has never handled money or results: its exams (and their questions), its sign-up
+ * links, and the accounts that belonged only to it. Anything with payments or sittings is kept (suspend it instead),
+ * because those records are the organisation's and the candidates' history.
+ */
+export async function deleteOrganisation(req: Request, id: string) {
+    const { data: org } = await supabase.from('organisations').select('id, name, code').eq('id', id).maybeSingle();
+    if (!org) throw new AppError('Organisation not found', 404);
+
+    const { data: examRows } = await supabase.from('exams').select('id').eq('organisationId', id);
+    const examIds = (examRows ?? []).map((e) => e.id as string);
+    const [{ data: ledger }, { data: paid }, { data: attempts }, { data: open }] = await Promise.all([
+        supabase.from('org_ledger').select('id').eq('organisationId', id).limit(1),
+        supabase
+            .from('online_payments')
+            .select('id')
+            .eq('organisationId', id)
+            .in('status', ['PAID', 'REVIEW'])
+            .limit(1),
+        examIds.length
+            ? supabase.from('exam_attempts').select('id').in('examId', examIds).limit(1)
+            : Promise.resolve({ data: [] as { id: string }[] }),
+        supabase.from('online_payments').select('id, createdAt').eq('organisationId', id).eq('status', 'PENDING'),
+    ]);
+    if ((ledger ?? []).length || (paid ?? []).length)
+        throw new AppError(
+            `${org.name} has payments on record, so it cannot be deleted. Suspend it instead to stop new activity.`,
+            409,
+        );
+    if ((attempts ?? []).length)
+        throw new AppError(
+            `Candidates have already sat ${org.name}'s exams, so it cannot be deleted without erasing their results. Suspend it instead.`,
+            409,
+        );
+    const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
+    if ((open ?? []).some((p) => new Date(String(p.createdAt)).getTime() > dayAgo))
+        throw new AppError('A payment for this organisation is in progress. Try again in a day.', 409);
+
+    // Accounts that belong to no other organisation go with it
+    const { data: members } = await supabase.from('organisation_members').select('userId').eq('organisationId', id);
+    const memberIds = (members ?? []).map((m) => m.userId as string);
+    const { data: others } = memberIds.length
+        ? await supabase
+              .from('organisation_members')
+              .select('userId, organisationId')
+              .in('userId', memberIds)
+              .neq('organisationId', id)
+        : { data: [] as { userId: string }[] };
+    const shared = new Set((others ?? []).map((o) => o.userId));
+    const { data: accounts } = memberIds.length
+        ? await supabase.from('users').select('id, role').in('id', memberIds)
+        : { data: [] as { id: string; role: string }[] };
+    const accountIds = (accounts ?? [])
+        .filter((u) => (u.role === 'EXTERNAL' || u.role === 'ORG_ADMIN') && !shared.has(u.id))
+        .map((u) => u.id);
+
+    if (examIds.length) {
+        await supabase.from('questions').delete().in('examId', examIds);
+        await supabase.from('exam_entries').delete().in('examId', examIds);
+        const { error } = await supabase.from('exams').delete().in('id', examIds);
+        if (error) throw new AppError('Could not remove the organisation’s exams.', 500);
+    }
+    await supabase.from('online_payments').delete().eq('organisationId', id).in('status', ['PENDING', 'EXPIRED']);
+    let accountsRemoved = 0;
+    for (const uid of accountIds) {
+        const { error } = await supabase.from('users').delete().eq('id', uid);
+        if (!error) accountsRemoved += 1; // an account that cannot be removed is left, with no access to anything
+    }
+    const { error: delError } = await supabase.from('organisations').delete().eq('id', id);
+    if (delError) throw new AppError('Could not delete the organisation.', 500);
+    await audit(req, 'ORG_DELETE', id, { name: org.name, code: org.code, exams: examIds.length, accountsRemoved });
+    return { name: org.name, exams: examIds.length, accountsRemoved };
+}
+
 export async function createOrganisation(req: Request, input: { name: string; code: string; feePerHead: number }) {
     const { data: clash } = await supabase.from('organisations').select('id').eq('code', input.code).maybeSingle();
     if (clash) throw new AppError(`The code ${input.code} is already used by another organisation.`, 409);

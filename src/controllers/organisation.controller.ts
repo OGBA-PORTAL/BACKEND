@@ -22,6 +22,10 @@ export const addAdmin = catchAsync(async (req: Request, res: Response) => {
     });
 });
 
+export const remove = catchAsync(async (req: Request, res: Response) => {
+    res.json({ status: 'success', data: await orgs.deleteOrganisation(req, String(req.params.id)) });
+});
+
 // ---- money ----
 export const moneyOf = catchAsync(async (req: Request, res: Response) => {
     const id = String(req.params.id);

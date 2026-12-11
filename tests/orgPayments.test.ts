@@ -57,6 +57,7 @@ const as = (user: Record<string, unknown>) => {
         get: (u: string) => request(app).get(u).set(h),
         post: (u: string, b: object = {}) => request(app).post(u).set(h).send(b),
         patch: (u: string, b: object = {}) => request(app).patch(u).set(h).send(b),
+        delete: (u: string) => request(app).delete(u).set(h),
     };
 };
 let ev = 0;
@@ -395,5 +396,63 @@ describe('what each organisation is owed', () => {
         expect(earn.totalFees).toBe(300);
         expect(earn.months[0]).toMatchObject({ candidates: 2, gross: 3500, fees: 300 });
         expect((await as(adminA).get('/organisations/earnings')).status).toBe(403);
+    });
+});
+
+describe('clearing questions and deleting organisations', () => {
+    it("an organisation admin can clear their exam's questions to upload a new set", async () => {
+        const res = await as(adminA).delete('/exams/free/questions');
+        expect(res.status).toBe(200);
+        expect(res.body.data.removed).toBe(2);
+        expect(db.tables.questions.filter((q) => q.examId === 'free')).toHaveLength(0);
+        expect(db.tables.questions.filter((q) => q.examId === 'paid')).toHaveLength(2);
+        expect(db.tables.audit_logs.some((l) => l.action === 'CLEAR_QUESTIONS')).toBe(true);
+    });
+    it("is refused once someone has sat the exam, and for another organisation's admin", async () => {
+        db.tables.exam_attempts.push({ id: 'at1', examId: 'free', userId: 'xa' });
+        const sat = await as(adminA).delete('/exams/free/questions');
+        expect(sat.status).toBe(409);
+        expect(sat.body.message).toMatch(/already sat/);
+        expect(db.tables.questions.filter((q) => q.examId === 'free')).toHaveLength(2);
+        expect((await as(adminB).delete('/exams/paid/questions')).status).toBe(404);
+        expect((await as(outsider).delete('/exams/paid/questions')).status).toBe(403);
+        expect(db.tables.questions.filter((q) => q.examId === 'paid')).toHaveLength(2);
+    });
+    it('deleting one question only works through its own exam', async () => {
+        await as(adminA).delete('/exams/free/questions/q1'); // q1 belongs to the "paid" exam
+        expect(db.tables.questions.some((q) => q.id === 'q1')).toBe(true);
+        await as(adminA).delete('/exams/paid/questions/q1');
+        expect(db.tables.questions.some((q) => q.id === 'q1')).toBe(false);
+    });
+
+    it('the system admin deletes an organisation that never handled money, with its exams and accounts', async () => {
+        db.tables.users.push(
+            { id: 'ab', firstName: 'Ola', lastName: 'B', raNumber: 'EXT/OTH/2026/0001', role: 'ORG_ADMIN' },
+            { id: 'xb', firstName: 'Sam', lastName: 'B', raNumber: 'EXT/OTH/2026/0002', role: 'EXTERNAL' },
+        );
+        expect((await as(adminB).delete('/organisations/B')).status).toBe(403);
+        expect((await as(officer).delete('/organisations/B')).status).toBe(403);
+        const res = await as(sysadmin).delete('/organisations/B');
+        expect(res.status).toBe(200);
+        expect(res.body.data).toMatchObject({ exams: 1, accountsRemoved: 2 });
+        expect(db.tables.organisations.map((o) => o.id)).toEqual(['A']);
+        expect(db.tables.exams.some((e) => e.id === 'otherOrg')).toBe(false);
+        expect(db.tables.exams.some((e) => e.id === 'paid')).toBe(true); // organisation A is untouched
+        expect(db.tables.users.some((u) => u.id === 'xb' || u.id === 'ab')).toBe(false);
+        expect(db.tables.audit_logs.some((l) => l.action === 'ORG_DELETE')).toBe(true);
+    });
+    it('keeps an organisation that has payments or results', async () => {
+        await as(outsider).post('/exams/paid/pay');
+        await settleLatest();
+        const paid = await as(sysadmin).delete('/organisations/A');
+        expect(paid.status).toBe(409);
+        expect(paid.body.message).toMatch(/payments on record/);
+        db.tables.organisations.push({ id: 'C', name: 'Third', code: 'THR', status: 'ACTIVE', feePerHead: 0 });
+        db.tables.exams.push({ id: 'cx', title: 'C exam', status: 'PUBLISHED', organisationId: 'C', fee: null });
+        db.tables.exam_attempts.push({ id: 'at9', examId: 'cx', userId: 'xa' });
+        const sat = await as(sysadmin).delete('/organisations/C');
+        expect(sat.status).toBe(409);
+        expect(sat.body.message).toMatch(/sat/);
+        expect(db.tables.organisations).toHaveLength(3);
     });
 });

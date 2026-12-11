@@ -84,6 +84,7 @@ router.route('/:id/status').get(examController.getExamStatus);
 router
     .route('/:examId/questions')
     .get(staff, ownsExamParam, questionController.getExamQuestions)
+    .delete(staff, ownsExamParam, questionController.clearQuestions)
     .post(staff, ownsExamParam, validate({ body: v.questionBody }), questionController.addQuestion);
 
 // Batch Import Questions (CSV support)
