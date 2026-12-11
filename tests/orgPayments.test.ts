@@ -35,6 +35,7 @@ vi.mock('../src/middleware/authMiddleware.js', async (orig) => {
 const bachs = await import('../src/services/bachs.service.js');
 const examRoutes = (await import('../src/routes/exam.routes.js')).default;
 const orgRoutes = (await import('../src/routes/organisation.routes.js')).default;
+const accountCtrl = await import('../src/controllers/account.controller.js');
 const payCtrl = await import('../src/controllers/payment.controller.js');
 const { errorHandler } = await import('../src/middleware/errorHandler.js');
 const createCheckout = vi.mocked(bachs.createCheckout);
@@ -45,6 +46,7 @@ const app = express();
 app.use(express.json());
 app.use('/exams', examRoutes);
 app.use('/organisations', orgRoutes);
+app.get('/me', (await import('../src/middleware/authMiddleware.js')).protect, accountCtrl.getMe);
 app.get('/payments/:id/receipt', (await import('../src/middleware/authMiddleware.js')).protect, payCtrl.getReceipt);
 app.use(errorHandler);
 const hook = express();
@@ -454,5 +456,43 @@ describe('clearing questions and deleting organisations', () => {
         expect(sat.status).toBe(409);
         expect(sat.body.message).toMatch(/sat/);
         expect(db.tables.organisations).toHaveLength(3);
+    });
+});
+
+describe('publishing an organisation exam and the organisation badge', () => {
+    it('an organisation exam publishes with fewer than 50 questions, an association exam still needs 50', async () => {
+        const created = await as(adminA).post('/exams', {
+            title: 'Small',
+            duration: 30,
+            passMark: 50,
+            questionCount: 2,
+        });
+        const id = created.body.data.exam.id;
+        const none = await as(adminA).patch(`/exams/${id}/status`, { status: 'PUBLISHED' });
+        expect(none.status).toBe(400);
+        expect(none.body.message).toMatch(/at least one question/);
+        db.tables.questions.push(
+            { id: 'n1', examId: id, text: 'Q', options: '[]', correctOption: 0, points: 1 },
+            { id: 'n2', examId: id, text: 'Q', options: '[]', correctOption: 0, points: 1 },
+        );
+        expect((await as(adminA).patch(`/exams/${id}/status`, { status: 'PUBLISHED' })).status).toBe(200);
+        expect(db.tables.exams.find((e) => e.id === id)?.status).toBe('PUBLISHED');
+    });
+    it('it still needs enough questions for what each candidate is given', async () => {
+        const created = await as(adminA).post('/exams', { title: 'Big', duration: 30, passMark: 50, questionCount: 5 });
+        const id = created.body.data.exam.id;
+        db.tables.questions.push({ id: 'm1', examId: id, text: 'Q', options: '[]', correctOption: 0, points: 1 });
+        const res = await as(adminA).patch(`/exams/${id}/status`, { status: 'PUBLISHED' });
+        expect(res.status).toBe(400);
+        expect(res.body.message).toMatch(/5 questions, but only 1/);
+    });
+    it('shows an organisation account its organisation and role as a badge', async () => {
+        const admin = (await as(adminA).get('/me')).body.data.user;
+        expect(admin.organisations).toEqual([{ id: 'A', name: 'Conference', code: 'CONF', memberRole: 'ADMIN' }]);
+        const candidate = (await as(outsider).get('/me')).body.data.user;
+        expect(candidate.organisations).toEqual([
+            { id: 'A', name: 'Conference', code: 'CONF', memberRole: 'PARTICIPANT' },
+        ]);
+        expect((await as(officer).get('/me')).body.data.user.organisations).toBeUndefined();
     });
 });
