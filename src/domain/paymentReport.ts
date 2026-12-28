@@ -62,6 +62,27 @@ export function resolveGatewayFee(
     return est === null ? { fee: null, source: 'NOT_SET' } : { fee: est, source: 'ESTIMATE' };
 }
 
+/**
+ * Where the money is: received through the gateway, less its per-payment charges, less what was withdrawn to the bank
+ * and the withdrawal fees. `atGateway` should match the balance shown in the gateway's own dashboard.
+ */
+export function gatewayPosition(
+    paid: { amount: number; fee: number | null }[],
+    withdrawals: { amount: number; fee: number }[],
+) {
+    const received = round2(paid.reduce((s, p) => s + p.amount, 0));
+    const charges = round2(paid.reduce((s, p) => s + (p.fee ?? 0), 0));
+    const withdrawn = round2(withdrawals.reduce((s, w) => s + w.amount, 0));
+    const withdrawalFees = round2(withdrawals.reduce((s, w) => s + w.fee, 0));
+    return {
+        received,
+        charges,
+        withdrawn,
+        withdrawalFees,
+        atGateway: round2(received - charges - withdrawn - withdrawalFees),
+    };
+}
+
 /** What the association keeps from one line after the gateway's charge (organisation money is not ours). */
 export function netToAssociation(l: PaymentLine): number {
     const fee = l.gatewayFee ?? 0;

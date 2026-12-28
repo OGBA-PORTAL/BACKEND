@@ -31,6 +31,19 @@ router.patch(
     paymentReport.patchGatewayFee,
 );
 
+router.post(
+    '/withdrawals',
+    restrictTo('SYSTEM_ADMIN'),
+    validate({ body: v.withdrawalBody }),
+    paymentReport.postWithdrawal,
+);
+router.delete(
+    '/withdrawals/:id',
+    restrictTo('SYSTEM_ADMIN'),
+    validate({ params: v.receiptParams }),
+    paymentReport.deleteWithdrawal,
+);
+
 // Church Admins
 router.get('/church', restrictTo('CHURCH_ADMIN'), reportController.getChurchReport);
 

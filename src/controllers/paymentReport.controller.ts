@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import {
+    addWithdrawal,
     buildPaymentReport,
+    removeWithdrawal,
     ReportQuery,
     setGatewayRule,
     setPaymentGatewayFee,
@@ -37,4 +39,29 @@ export const patchGatewayFee = catchAsync(async (req: Request, res: Response) =>
         req,
     });
     res.json({ status: 'success' });
+});
+
+export const postWithdrawal = catchAsync(async (req: Request, res: Response) => {
+    const id = await addWithdrawal(req.body, req.user.id);
+    await logAudit({
+        userId: req.user.id,
+        action: 'GATEWAY_WITHDRAWAL_ADDED',
+        resource: 'gateway_withdrawals',
+        resourceId: id,
+        details: req.body,
+        req,
+    });
+    res.status(201).json({ status: 'success', data: { id } });
+});
+
+export const deleteWithdrawal = catchAsync(async (req: Request, res: Response) => {
+    await removeWithdrawal(String(req.params.id));
+    await logAudit({
+        userId: req.user.id,
+        action: 'GATEWAY_WITHDRAWAL_REMOVED',
+        resource: 'gateway_withdrawals',
+        resourceId: String(req.params.id),
+        req,
+    });
+    res.status(204).send();
 });
