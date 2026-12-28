@@ -17,7 +17,8 @@ export const logAudit = async ({ userId, action, resource, resourceId, details, 
         let userAgent = 'unknown';
 
         if (req) {
-            ipAddress = (req.headers['x-forwarded-for'] as string) || req.socket.remoteAddress || 'unknown';
+            // req.ip is the address Express trusts (the proxy's last hop), not a header the caller can write
+            ipAddress = req.ip || req.socket.remoteAddress || 'unknown';
             userAgent = req.headers['user-agent'] || 'unknown';
         }
 

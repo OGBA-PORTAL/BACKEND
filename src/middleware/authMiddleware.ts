@@ -24,7 +24,7 @@ export const protect = catchAsync(async (req: Request, res: Response, next: Next
     }
 
     // 2) Verification token
-    const decoded = jwt.verify(token, env.JWT_SECRET) as jwt.JwtPayload;
+    const decoded = jwt.verify(token, env.JWT_SECRET, { algorithms: ['HS256'] }) as jwt.JwtPayload;
 
     // 3) Check if user still exists
     const { data: currentUser, error } = await supabase

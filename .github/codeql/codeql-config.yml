@@ -1,0 +1,4 @@
+name: ogba
+paths-ignore:
+    - tests
+    - node_modules

@@ -108,6 +108,8 @@ export class AuthService {
             .single();
 
         if (error || !user) {
+            // Spend the same time as a real check so response time does not reveal which RA numbers exist
+            await bcrypt.compare(password, await dummyHash());
             throw new AppError('Incorrect RA Number or password', 401);
         }
 
@@ -129,5 +131,8 @@ export class AuthService {
         return user; // Controller will handle token generation
     }
 }
+
+let dummy: Promise<string> | null = null;
+const dummyHash = () => (dummy ??= bcrypt.hash('not-a-real-password', 12));
 
 export const authService = new AuthService();

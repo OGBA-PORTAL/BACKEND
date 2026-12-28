@@ -2,6 +2,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
+import { maskUrl } from './utils/logMask.js';
 import cookieParser from 'cookie-parser';
 import { env } from './config/env.js';
 import authRoutes from './routes/auth.routes.js';
@@ -44,7 +45,14 @@ app.use(
         credentials: true,
     }),
 );
-app.use(morgan(env.NODE_ENV === 'production' ? 'combined' : 'dev', { skip: () => env.NODE_ENV === 'test' }));
+morgan.token('safe-url', (req) => maskUrl((req as express.Request).originalUrl ?? req.url ?? ''));
+const COMBINED_SAFE =
+    ':remote-addr - :remote-user [:date[clf]] ":method :safe-url HTTP/:http-version" :status :res[content-length] ":referrer" ":user-agent"';
+app.use(
+    morgan(env.NODE_ENV === 'production' ? COMBINED_SAFE : ':method :safe-url :status :response-time ms', {
+        skip: () => env.NODE_ENV === 'test',
+    }),
+);
 // Bachs signs the exact bytes it sends, so its webhook gets the raw body (and is not behind the API rate limit)
 app.post('/api/webhooks/bachs', express.raw({ type: '*/*', limit: '1mb' }), bachsWebhook);
 app.use(express.json());
