@@ -168,3 +168,13 @@ describe('P7: first-login password change', () => {
         expect(db.tables.users[1].mustChangePassword).toBe(false);
     });
 });
+
+describe('log masking', async () => {
+    const { maskUrl } = await import('../src/utils/logMask.js');
+    it('hides invite tokens and checkout ids from access logs', () => {
+        expect(maskUrl('/api/org-invites/abc123secret/register')).toBe('/api/org-invites/***/register');
+        expect(maskUrl('/api/invites/tok_999')).toBe('/api/invites/***');
+        expect(maskUrl('/api/payments/status?checkoutId=chk_1&x=2')).toBe('/api/payments/status?checkoutId=***&x=2');
+        expect(maskUrl('/api/exams')).toBe('/api/exams');
+    });
+});
