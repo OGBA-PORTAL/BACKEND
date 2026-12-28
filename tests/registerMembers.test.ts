@@ -74,7 +74,7 @@ describe('POST /users/members', () => {
             .post('/members')
             .send({
                 members: [
-                    { firstName: 'Tunde', lastName: 'Bello', password: 'lion123' },
+                    { firstName: 'Tunde', lastName: 'Bello', password: 'lion12345' },
                     { firstName: 'Kemi', lastName: 'Ade', password: '' },
                 ],
             });
@@ -82,7 +82,7 @@ describe('POST /users/members', () => {
         const [a, b] = res.body.data.rows;
         const chosen = db.tables.users.find((u) => u.raNumber === a.raNumber)!;
         expect(a.chosenPassword).toBe(true);
-        expect(await bcrypt.compare('lion123', chosen.password)).toBe(true);
+        expect(await bcrypt.compare('lion12345', chosen.password)).toBe(true);
         expect(chosen.mustChangePassword).toBe(false);
         const generated = db.tables.users.find((u) => u.raNumber === b.raNumber)!;
         expect(b.chosenPassword).toBe(false);

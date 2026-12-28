@@ -1,7 +1,7 @@
 import { randomBytes } from 'crypto';
 import bcrypt from 'bcrypt';
 import { supabase } from '../config/supabase.js';
-import { generateTempPassword } from '../domain/passwords.js';
+import { generateTempPassword, passwordProblem } from '../domain/passwords.js';
 import { AppError } from '../utils/AppError.js';
 
 const newToken = () => randomBytes(24).toString('base64url');
@@ -56,6 +56,8 @@ export async function registerOutsider(
     input: { firstName: string; lastName: string; password: string; rankId?: string | null },
 ) {
     const { organisationId } = await resolveInvite(token);
+    const weak = passwordProblem('EXTERNAL', input.password, input);
+    if (weak) throw new AppError(weak, 400);
     if (input.rankId) {
         const { data: rank } = await supabase.from('ranks').select('id').eq('id', input.rankId).maybeSingle();
         if (!rank) throw new AppError('Choose your current rank from the list.', 400);
@@ -175,6 +177,8 @@ export async function resetOutsiderPassword(orgId: string, userId: string) {
             password: await bcrypt.hash(tempPassword, BCRYPT_COST),
             mustChangePassword: true,
             passwordChangedAt: new Date().toISOString(),
+            failedLoginCount: 0,
+            lockedUntil: null,
         })
         .eq('id', userId);
     if (error) throw new AppError('Could not reset the password.', 500);

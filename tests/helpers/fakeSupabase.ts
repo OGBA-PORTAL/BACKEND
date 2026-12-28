@@ -30,6 +30,15 @@ export class FakeDb {
             row.last += 1;
             return { data: `EXT/${org.code}/${year}/${String(row.last).padStart(4, '0')}`, error: null };
         }
+        if (name === 'record_login_failure') {
+            // Mirrors migration 0021
+            const u = (this.tables.users ?? []).find((x) => x.id === args.p_user);
+            if (!u) return { data: 0, error: null };
+            const stale = !u.lastFailedAt || Date.now() - new Date(u.lastFailedAt).getTime() > 24 * 3600 * 1000;
+            u.failedLoginCount = stale ? 1 : Number(u.failedLoginCount ?? 0) + 1;
+            u.lastFailedAt = new Date().toISOString();
+            return { data: u.failedLoginCount, error: null };
+        }
         if (name === 'record_org_payout') {
             // Mirrors migration 0020: lock, recheck the balance, insert, and answer a repeated key with the first result.
             const rows = (this.tables.org_ledger ??= []);

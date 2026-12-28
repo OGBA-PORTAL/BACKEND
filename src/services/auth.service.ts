@@ -1,3 +1,5 @@
+import { lockMinutes, minutesLeft } from '../domain/loginLock.js';
+import { logAudit } from '../utils/auditLogger.js';
 import bcrypt from 'bcrypt';
 import { supabase } from '../config/supabase.js';
 import { generateRaNumber } from '../utils/raGenerator.js';
@@ -113,14 +115,40 @@ export class AuthService {
             throw new AppError('Incorrect RA Number or password', 401);
         }
 
-        // 3) Check if password is correct
+        // 3) A locked account is not even checked, so guessing cannot continue while it is locked
+        const wait = minutesLeft(user.lockedUntil);
+        if (wait > 0) {
+            throw new AppError(
+                `Too many wrong attempts. Try again in ${wait} minute${wait === 1 ? '' : 's'}, or ask your church admin to reset your password.`,
+                429,
+            );
+        }
+
+        // 4) Check if password is correct
         const correct = await bcrypt.compare(password, user.password);
 
         if (!correct) {
+            const { data: count } = await supabase.rpc('record_login_failure', { p_user: user.id });
+            const minutes = lockMinutes(Number(count ?? 0));
+            if (minutes > 0) {
+                await supabase
+                    .from('users')
+                    .update({ lockedUntil: new Date(Date.now() + minutes * 60000).toISOString() })
+                    .eq('id', user.id);
+                await logAudit({
+                    userId: user.id,
+                    action: 'ACCOUNT_LOCKED',
+                    resource: 'USER',
+                    resourceId: user.id,
+                    details: { minutes, failures: Number(count) },
+                });
+            }
             throw new AppError('Incorrect RA Number or password', 401);
         }
+        if (user.failedLoginCount || user.lockedUntil)
+            await supabase.from('users').update({ failedLoginCount: 0, lockedUntil: null }).eq('id', user.id);
 
-        // 4) Check Status
+        // 5) Check Status
         if (user.status === 'SUSPENDED') {
             throw new AppError('Your account has been suspended. Please contact support.', 403);
         }

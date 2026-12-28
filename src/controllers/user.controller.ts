@@ -1,7 +1,8 @@
 import { registerMembers } from '../services/member.service.js';
 import { memberStats } from '../services/memberStats.service.js';
 import { bulkSetStatus, listUsers, UserListQuery } from '../services/userAdmin.service.js';
-import { minPasswordLength } from '../domain/passwords.js';
+import { passwordProblem } from '../domain/passwords.js';
+import { revokeAllSessions } from '../services/session.service.js';
 import { canAdministerUser, canAssignRole, canManageUser } from '../domain/roles.js';
 import { Request, Response, NextFunction } from 'express';
 import { supabase } from '../config/supabase.js';
@@ -273,7 +274,7 @@ export const forceResetPassword = catchAsync(async (req: Request, res: Response,
     // Fetch the target user's role and churchId
     const { data: targetUser, error: fetchError } = await supabase
         .from('users')
-        .select('id, role, churchId')
+        .select('id, role, churchId, raNumber, firstName, lastName')
         .eq('id', id)
         .single();
 
@@ -288,10 +289,8 @@ export const forceResetPassword = catchAsync(async (req: Request, res: Response,
         );
     }
 
-    const min = minPasswordLength(targetUser.role);
-    if (!newPassword || String(newPassword).length < min) {
-        return next(new AppError(`Choose a password of at least ${min} characters for this account.`, 400));
-    }
+    const problem = passwordProblem(targetUser.role, String(newPassword ?? ''), targetUser);
+    if (problem) return next(new AppError(problem, 400));
 
     // Hash the new password
     const hashed = await bcrypt.hash(newPassword, 12);
@@ -299,10 +298,17 @@ export const forceResetPassword = catchAsync(async (req: Request, res: Response,
     // Update password
     const { error: updateError } = await supabase
         .from('users')
-        .update({ password: hashed, passwordChangedAt: new Date().toISOString(), mustChangePassword: mustChange })
+        .update({
+            password: hashed,
+            passwordChangedAt: new Date().toISOString(),
+            mustChangePassword: mustChange,
+            failedLoginCount: 0,
+            lockedUntil: null,
+        })
         .eq('id', id);
 
     if (updateError) return next(new AppError(updateError.message, 500));
+    await revokeAllSessions(id as string);
 
     logAudit({
         userId: req.user.id,

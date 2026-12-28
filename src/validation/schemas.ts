@@ -7,7 +7,7 @@ const id = z.string().trim().min(1, 'Required');
 /** Forms send '' for "none"; normalise to null. */
 const optionalId = z.preprocess((v) => (v === '' ? null : v), z.string().trim().min(1).nullish());
 const name = z.string().trim().min(1, 'Required').max(60);
-const password = z.string().min(6, 'Password must be at least 6 characters').max(128);
+const password = z.string().min(8, 'Password must be at least 8 characters').max(128);
 const optionalDate = z.preprocess((v) => (v === '' ? null : v), z.string().trim().min(1).nullish());
 
 export const idParams = z.object({ id });
