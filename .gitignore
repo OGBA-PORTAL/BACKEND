@@ -24,3 +24,9 @@ logs
 *.swo
 
 /src/generated/prisma
+
+# never commit data dumps or backups
+backups/
+*.backup.json
+*-backup/
+.env*.local
