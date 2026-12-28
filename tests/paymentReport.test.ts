@@ -33,6 +33,8 @@ const as = (user: Record<string, unknown>) => {
         get: (u: string) => request(app).get(u).set(h),
         put: (u: string, b: object) => request(app).put(u).set(h).send(b),
         patch: (u: string, b: object) => request(app).patch(u).set(h).send(b),
+        post: (u: string, b: object) => request(app).post(u).set(h).send(b),
+        del: (u: string) => request(app).delete(u).set(h),
     };
 };
 const sysadmin = { id: 's1', role: 'SYSTEM_ADMIN' };
@@ -230,5 +232,54 @@ describe('the payments report', () => {
             (l: { id: string }) => l.id === 'p1',
         );
         expect(line).toMatchObject({ gatewayFee: 80, gatewayFeeSource: 'MANUAL' });
+    });
+});
+
+describe('withdrawals to the bank', () => {
+    const body = { withdrawnAt: '2026-12-20T10:00:00.000Z', amount: 1000, fee: 50, reference: 'WD-1' };
+    it('only the system admin records or removes them, and each is audited', async () => {
+        expect((await as(officer).post('/reports/withdrawals', body)).status).toBe(403);
+        const ok = await as(sysadmin).post('/reports/withdrawals', body);
+        expect(ok.status).toBe(201);
+        expect(db.tables.audit_logs.some((l) => l.action === 'GATEWAY_WITHDRAWAL_ADDED')).toBe(true);
+        expect((await as(officer).del(`/reports/withdrawals/${ok.body.data.id}`)).status).toBe(403);
+        expect((await as(sysadmin).del(`/reports/withdrawals/${ok.body.data.id}`)).status).toBe(204);
+        expect((await as(sysadmin).del(`/reports/withdrawals/${ok.body.data.id}`)).status).toBe(404);
+    });
+    it('rejects a zero amount and a negative fee', async () => {
+        expect((await as(sysadmin).post('/reports/withdrawals', { ...body, amount: 0 })).status).toBe(400);
+        expect((await as(sysadmin).post('/reports/withdrawals', { ...body, fee: -1 })).status).toBe(400);
+    });
+    it('the report lists them for the period and shows what still sits at the gateway', async () => {
+        const before = (await as(officer).get('/reports/payments')).body.data.withdrawals.position;
+        await as(sysadmin).post('/reports/withdrawals', body);
+        await as(sysadmin).post('/reports/withdrawals', {
+            ...body,
+            withdrawnAt: '2026-10-01T10:00:00.000Z',
+            amount: 200,
+        });
+        const inDec = (await as(officer).get('/reports/payments?from=2026-12-01&to=2026-12-31')).body.data.withdrawals;
+        expect(inDec.list).toHaveLength(1);
+        expect(inDec.totals).toEqual({ count: 1, withdrawn: 1000, fees: 50 });
+        const all = (await as(officer).get('/reports/payments')).body.data.withdrawals;
+        expect(all.totals.count).toBe(2);
+        expect(all.position.withdrawn).toBe(1200);
+        expect(all.position.atGateway).toBe(Math.round((before.atGateway - 1200 - 100) * 100) / 100);
+    });
+});
+
+describe('gatewayPosition', () => {
+    it('is received minus charges minus withdrawals and their fees', async () => {
+        const { gatewayPosition } = await import('../src/domain/paymentReport.js');
+        expect(gatewayPosition([{ amount: 500, fee: 7.5 }], [])).toMatchObject({ atGateway: 492.5 });
+        expect(
+            gatewayPosition(
+                [
+                    { amount: 500, fee: 7.5 },
+                    { amount: 100, fee: null },
+                ],
+                [{ amount: 442.5, fee: 50 }],
+            ),
+        ).toEqual({ received: 600, charges: 7.5, withdrawn: 442.5, withdrawalFees: 50, atGateway: 100 });
     });
 });

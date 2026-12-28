@@ -7,6 +7,7 @@ import {
     onlineNoteId,
     PaymentLine,
     resolveGatewayFee,
+    gatewayPosition,
     Stream,
     summarise,
 } from '../domain/paymentReport.js';
@@ -96,6 +97,7 @@ export async function buildPaymentReport(q: ReportQuery) {
         churches,
         orgs,
         ledger,
+        withdrawalRows,
     ] = await Promise.all([
         getGatewayRule(),
         all('online_payments'),
@@ -110,6 +112,7 @@ export async function buildPaymentReport(q: ReportQuery) {
         all('churches', 'id, name'),
         all('organisations', 'id, name, code'),
         all('org_ledger'),
+        all('gateway_withdrawals'),
     ]);
 
     const userById = new Map(users.map((u) => [u.id as string, u]));
@@ -341,8 +344,50 @@ export async function buildPaymentReport(q: ReportQuery) {
             amount: Number(p.amount),
         }));
 
+    // ---- withdrawals to the bank, and where the rest of the money sits (all time, so it matches the gateway balance)
+    const withdrawals = withdrawalRows
+        .map((w) => ({
+            id: w.id as string,
+            withdrawnAt: w.withdrawnAt as string,
+            amount: Number(w.amount),
+            fee: Number(w.fee),
+            reference: (w.reference as string | null) ?? null,
+            note: (w.note as string | null) ?? null,
+            recordedBy: nameOf(w.recordedBy as string | null) || null,
+        }))
+        .sort((a, b) => b.withdrawnAt.localeCompare(a.withdrawnAt));
+    const inPeriod = withdrawals.filter((w) => inRange(w.withdrawnAt, q.from, q.to));
+    const position = gatewayPosition(
+        payments
+            .filter((x) => x.status === 'PAID')
+            .map((p) => {
+                const gross = Number(p.amount);
+                return {
+                    amount: gross,
+                    fee: resolveGatewayFee(
+                        gross,
+                        {
+                            fee: p.gatewayFee === null || p.gatewayFee === undefined ? null : Number(p.gatewayFee),
+                            source: p.gatewayFeeSource ?? null,
+                        },
+                        rule,
+                    ).fee,
+                };
+            }),
+        withdrawals,
+    );
+
     return {
         period: { from: q.from ?? null, to: q.to ?? null },
+        withdrawals: {
+            list: inPeriod,
+            totals: {
+                count: inPeriod.length,
+                withdrawn: inPeriod.reduce((s, w) => Math.round((s + w.amount) * 100) / 100, 0),
+                fees: inPeriod.reduce((s, w) => Math.round((s + w.fee) * 100) / 100, 0),
+            },
+            position,
+        },
         rule,
         summary: summarise(wanted),
         lines: wanted,
@@ -356,4 +401,30 @@ export async function buildPaymentReport(q: ReportQuery) {
         organisations,
         reconciliation: { unapplied },
     };
+}
+
+export async function addWithdrawal(
+    input: { withdrawnAt: string; amount: number; fee: number; reference?: string | null; note?: string | null },
+    userId: string,
+) {
+    const { data, error } = await supabase
+        .from('gateway_withdrawals')
+        .insert({
+            withdrawnAt: input.withdrawnAt,
+            amount: input.amount,
+            fee: input.fee,
+            reference: input.reference ?? null,
+            note: input.note ?? null,
+            recordedBy: userId,
+            createdAt: new Date().toISOString(),
+        })
+        .select('id')
+        .single();
+    if (error || !data) throw new AppError('Could not save the withdrawal.', 500);
+    return data.id as string;
+}
+
+export async function removeWithdrawal(id: string) {
+    const { data } = await supabase.from('gateway_withdrawals').delete().eq('id', id).select('id');
+    if (!data || data.length === 0) throw new AppError('Withdrawal not found.', 404);
 }

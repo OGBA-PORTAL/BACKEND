@@ -350,4 +350,11 @@ export const gatewayRuleBody = z.object({
     flat: z.number().min(0).max(1_000_000).nullable(),
     cap: z.number().min(0).max(10_000_000).nullable(),
 });
+export const withdrawalBody = z.object({
+    withdrawnAt: z.string().datetime({ offset: true }),
+    amount: z.number().positive().max(1_000_000_000),
+    fee: z.number().min(0).max(1_000_000).default(0),
+    reference: z.string().trim().max(100).nullish(),
+    note: z.string().trim().max(300).nullish(),
+});
 export const gatewayFeeBody = z.object({ gatewayFee: z.number().min(0).max(10_000_000) });
