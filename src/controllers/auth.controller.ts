@@ -3,14 +3,23 @@ import { catchAsync } from '../utils/catchAsync.js';
 import { AppError } from '../utils/AppError.js';
 import { authService } from '../services/auth.service.js';
 import { NotificationService } from '../services/notification.service.js';
-import { startSession } from '../services/token.service.js';
+import { endSessionCookie, startSession } from '../services/token.service.js';
+import { revokeByToken } from '../services/session.service.js';
 import { canAssignRole } from '../domain/roles.js';
 
-const createSendToken = (user: { id: string; password?: unknown }, statusCode: number, res: Response) => {
-    const token = startSession(res, user.id);
+const createSendToken = async (
+    user: { id: string; password?: unknown } & Record<string, unknown>,
+    statusCode: number,
+    req: Request,
+    res: Response,
+) => {
+    const token = await startSession(req, res, user.id);
 
-    // Remove password from output
+    // Nothing secret or internal goes to the browser
     user.password = undefined;
+    user.failedLoginCount = undefined;
+    user.lastFailedAt = undefined;
+    user.lockedUntil = undefined;
 
     res.status(statusCode).json({
         status: 'success',
@@ -61,13 +70,13 @@ export const signup = catchAsync(async (req: Request, res: Response, next: NextF
 export const login = catchAsync(async (req: Request, res: Response) => {
     const { raNumber, password } = req.body;
     const user = await authService.login(raNumber, password);
-    createSendToken(user, 200, res);
+    await createSendToken(user, 200, req, res);
 });
 
-export const logout = (req: Request, res: Response) => {
-    res.cookie('jwt', 'loggedout', {
-        expires: new Date(Date.now() + 10 * 1000),
-        httpOnly: true,
-    });
+/** Ends the session on the server too, so a copied cookie stops working the moment someone signs out. */
+export const logout = catchAsync(async (req: Request, res: Response) => {
+    const cookie: string | undefined = req.cookies?.sid;
+    if (cookie) await revokeByToken(cookie);
+    endSessionCookie(res);
     res.status(200).json({ status: 'success' });
-};
+});

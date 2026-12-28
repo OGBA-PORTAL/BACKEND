@@ -1,7 +1,8 @@
 import { NextFunction, Request, Response } from 'express';
 import bcrypt from 'bcrypt';
 import { supabase } from '../config/supabase.js';
-import { minPasswordLength } from '../domain/passwords.js';
+import { passwordProblem } from '../domain/passwords.js';
+import { revokeAllSessions } from '../services/session.service.js';
 import { isOrgRole } from '../domain/roles.js';
 import { organisationBadges } from '../services/orgMembership.service.js';
 import { startSession } from '../services/token.service.js';
@@ -43,10 +44,8 @@ export const updateMe = catchAsync(async (req: Request, res: Response, next: Nex
 export const changeMyPassword = catchAsync(async (req: Request, res: Response, next: NextFunction) => {
     const { currentPassword, newPassword } = req.body;
 
-    const min = minPasswordLength(req.user.role);
-    if (String(newPassword).length < min) {
-        return next(new AppError(`Choose a password of at least ${min} characters.`, 400));
-    }
+    const problem = passwordProblem(req.user.role, String(newPassword ?? ''), req.user);
+    if (problem) return next(new AppError(problem, 400));
 
     // Fetch user with password
     const { data: user, error } = await supabase.from('users').select('id, password').eq('id', req.user.id).single();
@@ -68,6 +67,7 @@ export const changeMyPassword = catchAsync(async (req: Request, res: Response, n
     if (updateError) return next(new AppError(updateError.message, 500));
 
     // Every older token is now invalid (see authMiddleware); hand the user a fresh one so they stay signed in here.
-    const token = startSession(res, req.user.id);
+    await revokeAllSessions(req.user.id);
+    const token = await startSession(req, res, req.user.id);
     res.status(200).json({ status: 'success', message: 'Password updated successfully', token });
 });

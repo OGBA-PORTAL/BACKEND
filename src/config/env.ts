@@ -19,6 +19,13 @@ const envSchema = z.object({
     JWT_SECRET: z.string().min(10, 'JWT_SECRET must be at least 10 characters'),
     /** How long a login stays valid. */
     JWT_EXPIRES_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+    /** A browser session ends this many days after login, or after a day without use. */
+    SESSION_DAYS: z.coerce.number().int().min(1).max(90).default(7),
+    /** While true, tokens issued before server-side sessions still work. Turn off once everyone has signed in again. */
+    ALLOW_LEGACY_JWT: z
+        .enum(['true', 'false'])
+        .default('true')
+        .transform((v) => v === 'true'),
     COOKIE_SECRET: z.string().min(10, 'COOKIE_SECRET must be at least 10 characters'),
     /** Bachs online payments. Without a key the "Pay online" buttons report that it is not set up. */
     BACHS_API_KEY: optional(z.string().min(10)),

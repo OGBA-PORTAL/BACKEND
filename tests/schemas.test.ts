@@ -6,7 +6,7 @@ describe('validation schemas', () => {
         const ok = s.registerBody.parse({
             firstName: ' Ada ',
             lastName: 'Obi',
-            password: 'secret1',
+            password: 'secret12',
             churchId: '',
             rankId: '',
         });
@@ -15,7 +15,7 @@ describe('validation schemas', () => {
     });
     it('register: rejects unknown roles', () => {
         expect(() =>
-            s.registerBody.parse({ firstName: 'A', lastName: 'B', password: 'secret1', role: 'GLOBAL_ADMIN' }),
+            s.registerBody.parse({ firstName: 'A', lastName: 'B', password: 'secret12', role: 'GLOBAL_ADMIN' }),
         ).toThrow();
     });
     it('assessment: LTC and Hiking are capped at 10', () => {

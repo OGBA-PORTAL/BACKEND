@@ -374,7 +374,7 @@ describe('invite links and candidate sign-up', () => {
         const res = await anon().post(`/org-invites/${token}/register`, {
             firstName: 'Tola',
             lastName: 'Ade',
-            password: 'secret123',
+            password: 'secret1234',
         });
         expect(res.status).toBe(201);
         expect(res.body.data.raNumber).toMatch(/^EXT\/CONF\/\d{4}\/0001$/);
@@ -398,7 +398,7 @@ describe('invite links and candidate sign-up', () => {
                 await anon().post(`/org-invites/${token}/register`, {
                     firstName: 'A',
                     lastName: 'B',
-                    password: 'secret123',
+                    password: 'secret1234',
                 })
             ).status,
         ).toBe(404);
@@ -407,7 +407,7 @@ describe('invite links and candidate sign-up', () => {
                 await anon().post('/org-invites/not-a-real-token-xx/register', {
                     firstName: 'A',
                     lastName: 'B',
-                    password: 'secret123',
+                    password: 'secret1234',
                 })
             ).status,
         ).toBe(404);
