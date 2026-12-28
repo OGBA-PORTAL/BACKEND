@@ -3,7 +3,7 @@ import { createFakeSupabase, FakeDb } from './helpers/fakeSupabase.js';
 
 let db: FakeDb;
 vi.mock('../src/config/supabase.js', () => ({
-    supabase: { rpc: (n: string, a: Record<string, string>) => db.rpc(n, a) },
+    supabase: { rpc: (n: string, a: Record<string, unknown>) => db.rpc(n, a) },
 }));
 
 const { generateRaNumber } = await import('../src/utils/raGenerator.js');

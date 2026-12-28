@@ -7,7 +7,7 @@ import { testUser } from './helpers/testUser.js';
 
 let db: FakeDb;
 vi.mock('../src/config/supabase.js', () => ({
-    supabase: { from: (t: string) => db.from(t), rpc: (n: string, a: Record<string, string>) => db.rpc(n, a) },
+    supabase: { from: (t: string) => db.from(t), rpc: (n: string, a: Record<string, unknown>) => db.rpc(n, a) },
 }));
 vi.mock('../src/services/bachs.service.js', async (orig) => ({
     ...(await orig<typeof import('../src/services/bachs.service.js')>()),
@@ -384,6 +384,33 @@ describe('what each organisation is owed', () => {
         expect(money.summary).toMatchObject({ earned: 2200, paidOut: 2000, balance: 200 });
         expect(money.payouts[0]).toMatchObject({ amount: 2000, reference: 'TRF-9' });
         expect(db.tables.audit_logs.some((l) => l.action === 'ORG_PAYOUT')).toBe(true);
+    });
+    it('a double-click or retry with the same key records the payout once', async () => {
+        await payOne(outsider);
+        const body = { amount: 1000, reference: 'TRF-1', idempotencyKey: 'form-key-0001' };
+        const first = await as(sysadmin).post('/organisations/A/payouts', body);
+        const again = await as(sysadmin).post('/organisations/A/payouts', body);
+        expect(first.status).toBe(201);
+        expect(again.status).toBe(201);
+        expect(again.body.data).toMatchObject({ balance: 1200, duplicate: true });
+        expect(db.tables.org_ledger.filter((l) => l.kind === 'PAYOUT')).toHaveLength(1);
+        expect(db.tables.audit_logs.filter((l) => l.action === 'ORG_PAYOUT')).toHaveLength(1);
+    });
+    it('payouts sent at the same moment cannot pay out more than is owed', async () => {
+        await payOne(outsider); // owed 2,200
+        const sends = await Promise.all(
+            [1, 2, 3].map((i) =>
+                as(sysadmin).post('/organisations/A/payouts', {
+                    amount: 1000,
+                    reference: `TRF-${i}`,
+                    idempotencyKey: `race-key-000${i}`,
+                }),
+            ),
+        );
+        expect(sends.filter((r) => r.status === 201)).toHaveLength(2);
+        expect(sends.filter((r) => r.status === 400)).toHaveLength(1);
+        const paid = db.tables.org_ledger.filter((l) => l.kind === 'PAYOUT').reduce((t, l) => t - Number(l.amount), 0);
+        expect(paid).toBe(2000);
     });
     it("the association sees every organisation's balance and its own earnings by month", async () => {
         await payOne(outsider);

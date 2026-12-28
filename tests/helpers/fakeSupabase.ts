@@ -19,7 +19,7 @@ export class FakeDb {
         return new Query(this, table);
     }
     /** Mirrors the Postgres function from migration 0003 (atomic per-church, per-year counter). */
-    async rpc(name: string, args: Record<string, string>) {
+    async rpc(name: string, args: Record<string, unknown>) {
         if (name === 'next_org_number') {
             const org = (this.tables.organisations ?? []).find((o) => o.id === args.p_org);
             if (!org) return { data: null, error: { code: 'P0002', message: 'Unknown organisation' } };
@@ -29,6 +29,32 @@ export class FakeDb {
             if (!row) counters.push((row = { organisationId: org.id, year, last: 0 }));
             row.last += 1;
             return { data: `EXT/${org.code}/${year}/${String(row.last).padStart(4, '0')}`, error: null };
+        }
+        if (name === 'record_org_payout') {
+            // Mirrors migration 0020: lock, recheck the balance, insert, and answer a repeated key with the first result.
+            const rows = (this.tables.org_ledger ??= []);
+            const mine = rows.filter((r) => r.organisationId === args.p_org);
+            const balance = mine.reduce((s, r) => s + Number(r.amount), 0);
+            const amount = Number(args.p_amount);
+            if (!(amount > 0)) return { data: null, error: { message: 'PAYOUT_INVALID_AMOUNT' } };
+            if (!(this.tables.organisations ?? []).some((o) => o.id === args.p_org))
+                return { data: null, error: { message: 'ORG_NOT_FOUND' } };
+            const dupe = args.p_key ? mine.find((r) => r.idempotencyKey === args.p_key) : undefined;
+            if (dupe) return { data: [{ out_id: dupe.id, out_balance: balance, out_duplicate: true }], error: null };
+            if (amount > balance) return { data: null, error: { message: `PAYOUT_EXCEEDS_BALANCE:${balance}` } };
+            const id = `pay_${rows.length + 1}`;
+            rows.push({
+                id,
+                organisationId: args.p_org,
+                kind: 'PAYOUT',
+                amount: -amount,
+                reference: args.p_reference,
+                note: args.p_note,
+                createdBy: args.p_actor,
+                createdAt: new Date().toISOString(),
+                idempotencyKey: args.p_key ?? null,
+            });
+            return { data: [{ out_id: id, out_balance: balance - amount, out_duplicate: false }], error: null };
         }
         if (name !== 'next_ra_number')
             return { data: null, error: { code: 'PGRST202', message: `Unknown function ${name}` } };

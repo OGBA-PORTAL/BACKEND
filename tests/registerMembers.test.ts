@@ -7,7 +7,7 @@ import { testUser } from './helpers/testUser.js';
 
 let db: FakeDb;
 vi.mock('../src/config/supabase.js', () => ({
-    supabase: { from: (t: string) => db.from(t), rpc: (n: string, a: Record<string, string>) => db.rpc(n, a) },
+    supabase: { from: (t: string) => db.from(t), rpc: (n: string, a: Record<string, unknown>) => db.rpc(n, a) },
 }));
 
 const { registerMembersHandler } = await import('../src/controllers/user.controller.js');

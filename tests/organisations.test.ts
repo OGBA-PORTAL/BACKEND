@@ -6,7 +6,7 @@ import { testUser } from './helpers/testUser.js';
 
 let db: FakeDb;
 vi.mock('../src/config/supabase.js', () => ({
-    supabase: { from: (t: string) => db.from(t), rpc: (n: string, a: Record<string, string>) => db.rpc(n, a) },
+    supabase: { from: (t: string) => db.from(t), rpc: (n: string, a: Record<string, unknown>) => db.rpc(n, a) },
 }));
 // `protect` normally reads a token; here the test names the caller in a header and the real role guards still run.
 vi.mock('../src/middleware/authMiddleware.js', async (orig) => {
