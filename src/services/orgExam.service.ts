@@ -254,34 +254,47 @@ export async function orgStatement(orgId: string) {
 export async function recordPayout(
     req: Request,
     orgId: string,
-    input: { amount: number; reference: string; note?: string | null },
+    input: { amount: number; reference: string; note?: string | null; idempotencyKey?: string | null },
 ) {
-    const { balance } = await orgMoney(orgId);
-    const problem = payoutProblem(input.amount, balance);
-    if (problem) throw new AppError(problem, 400);
-    const { data, error } = await supabase
-        .from('org_ledger')
-        .insert({
-            organisationId: orgId,
-            kind: 'PAYOUT',
-            amount: -input.amount,
-            reference: input.reference,
-            note: input.note ?? null,
-            createdBy: req.user.id,
-            createdAt: new Date().toISOString(),
-        })
-        .select('id')
-        .single();
-    if (error || !data) throw new AppError('Could not record the payout.', 500);
-    await logAudit({
-        userId: req.user.id,
-        action: 'ORG_PAYOUT',
-        resource: 'organisations',
-        resourceId: orgId,
-        details: { amount: input.amount, reference: input.reference },
-        req,
+    // The balance check and the insert happen together inside the database (migration 0020), under a lock on the
+    // organisation, so two requests at once can never pay out more than is owed. The same key twice records once.
+    const { data, error } = await supabase.rpc('record_org_payout', {
+        p_org: orgId,
+        p_amount: input.amount,
+        p_reference: input.reference,
+        p_note: input.note ?? null,
+        p_key: input.idempotencyKey ?? null,
+        p_actor: req.user.id,
     });
-    return { balance: balance - input.amount };
+    if (error) {
+        const msg = String(error.message ?? '');
+        if (msg.includes('PAYOUT_EXCEEDS_BALANCE')) {
+            const owed = Number(msg.split('PAYOUT_EXCEEDS_BALANCE:')[1]);
+            throw new AppError(
+                payoutProblem(input.amount, Number.isFinite(owed) ? owed : 0) ?? 'That is more than is owed.',
+                400,
+            );
+        }
+        if (msg.includes('PAYOUT_INVALID_AMOUNT')) throw new AppError('Enter an amount above zero.', 400);
+        if (msg.includes('ORG_NOT_FOUND')) throw new AppError('Organisation not found', 404);
+        throw new AppError('Could not record the payout.', 500);
+    }
+    const row = (Array.isArray(data) ? data[0] : data) as {
+        out_id: string;
+        out_balance: number;
+        out_duplicate: boolean;
+    };
+    if (!row) throw new AppError('Could not record the payout.', 500);
+    if (!row.out_duplicate)
+        await logAudit({
+            userId: req.user.id,
+            action: 'ORG_PAYOUT',
+            resource: 'organisations',
+            resourceId: orgId,
+            details: { amount: input.amount, reference: input.reference, ledgerId: row.out_id },
+            req,
+        });
+    return { balance: Number(row.out_balance), duplicate: row.out_duplicate };
 }
 
 /** Our own income: the fee we kept, by month, across every organisation. */

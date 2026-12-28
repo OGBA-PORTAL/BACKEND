@@ -6,7 +6,7 @@ import { testUser } from './helpers/testUser.js';
 
 let db: FakeDb;
 vi.mock('../src/config/supabase.js', () => ({
-    supabase: { from: (t: string) => db.from(t), rpc: (n: string, a: Record<string, string>) => db.rpc(n, a) },
+    supabase: { from: (t: string) => db.from(t), rpc: (n: string, a: Record<string, unknown>) => db.rpc(n, a) },
 }));
 vi.mock('../src/middleware/authMiddleware.js', async (orig) => {
     const m = await orig<typeof import('../src/middleware/authMiddleware.js')>();

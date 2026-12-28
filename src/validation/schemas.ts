@@ -333,6 +333,8 @@ export const payoutBody = z.object({
     amount: z.coerce.number().positive().max(1_000_000_000),
     reference: z.string().trim().min(2).max(100),
     note: z.string().trim().max(300).nullish(),
+    /** One per form, so a double-click or a retry records the payout once. */
+    idempotencyKey: z.string().trim().min(8).max(100).nullish(),
 });
 
 const reportDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD');
