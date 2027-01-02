@@ -8,18 +8,28 @@ export const duesStatus = (amountDue: number, amountPaid: number): DuesStatus =>
 
 export const outstanding = (amountDue: number, amountPaid: number) => Math.max(amountDue - amountPaid, 0);
 
+/** The share of its annual dues a church must have paid before its members may sit exams. */
+export const DUES_EXAM_SHARE = 0.5;
+
+/** The least a church must have paid, in naira, for exams to open (half the amount due, rounded up to the kobo). */
+export const duesNeededForExams = (amountDue: number): number =>
+    Math.ceil(Math.round(Number(amountDue) * 100) * DUES_EXAM_SHARE) / 100;
+
 /**
  * Does a church's annual dues stop its members sitting an exam? Only when the association has set that church's
- * amount for the year and it is not paid. No year, or no amount set for this church yet, never blocks: nobody can be
- * stopped over money they were never told they owe. An association permission (`examsAllowedAt`) lifts the block.
+ * amount for the year and the church has paid less than half of it. Half or more (or all) opens exams. No year, or no
+ * amount set for this church yet, never blocks: nobody can be stopped over money they were never told they owe. An
+ * association permission (`examsAllowedAt`) lifts the block.
  */
 export function duesBlockExam(
     yearSet: boolean,
     row: { amountDue: number; amountPaid: number; examsAllowedAt?: string | null } | null,
 ): boolean {
     if (!yearSet || !row) return false;
-    if (row.examsAllowedAt) return false; // the association let this church's members sit despite a part payment
-    return duesStatus(Number(row.amountDue), Number(row.amountPaid)) !== 'PAID';
+    if (row.examsAllowedAt) return false; // the association let this church's members sit despite a low payment
+    const due = Number(row.amountDue);
+    if (due <= 0) return false;
+    return Math.round(Number(row.amountPaid) * 100) < Math.round(duesNeededForExams(due) * 100);
 }
 
 export interface DuesTotals {

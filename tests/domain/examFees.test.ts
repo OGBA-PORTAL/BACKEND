@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { duesBlockExam } from '../../src/domain/dues.js';
+import { duesBlockExam, duesNeededForExams } from '../../src/domain/dues.js';
 import { DEFAULT_RATES, nextExamLevel, rateFor, ratesProblem } from '../../src/domain/examFees.js';
 
 describe('exam fee categories', () => {
@@ -30,9 +30,21 @@ describe('annual dues gate', () => {
     const row = (amountDue: number, amountPaid: number) => ({ amountDue, amountPaid });
     it('no dues year set up: nothing blocks', () => expect(duesBlockExam(false, null)).toBe(false));
     it('year set, church paid: open', () => expect(duesBlockExam(true, row(50000, 50000))).toBe(false));
-    it('year set, church part-paid or unpaid: blocked', () => {
+    it('year set, church paid less than half or nothing: blocked', () => {
         expect(duesBlockExam(true, row(50000, 20000))).toBe(true);
+        expect(duesBlockExam(true, row(50000, 24999.99))).toBe(true);
         expect(duesBlockExam(true, row(30000, 0))).toBe(true);
+    });
+    it('year set, church paid half or more but not all: open', () => {
+        expect(duesBlockExam(true, row(50000, 25000))).toBe(false);
+        expect(duesBlockExam(true, row(50000, 40000))).toBe(false);
+        expect(duesBlockExam(true, row(30001, 15000.5))).toBe(false); // half of an odd amount, to the kobo
+        expect(duesBlockExam(true, row(30001, 15000.49))).toBe(true);
+    });
+    it('says how much half is', () => {
+        expect(duesNeededForExams(50000)).toBe(25000);
+        expect(duesNeededForExams(30001)).toBe(15000.5);
+        expect(duesNeededForExams(0)).toBe(0);
     });
     it('year set but no amount given to this church yet: not blocked', () =>
         expect(duesBlockExam(true, null)).toBe(false));

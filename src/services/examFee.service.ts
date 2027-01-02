@@ -1,7 +1,7 @@
 import { Request } from 'express';
 import { env } from '../config/env.js';
 import { supabase } from '../config/supabase.js';
-import { duesBlockExam } from '../domain/dues.js';
+import { duesBlockExam, duesNeededForExams } from '../domain/dues.js';
 import { DEFAULT_RATES, FeeRate, feeUsable, nextExamLevel, rateFor } from '../domain/examFees.js';
 import { amountOwed, Instalment, instalmentAmount, isPartPaid } from '../domain/onlinePayment.js';
 import { isAssociationLevel } from '../domain/roles.js';
@@ -442,10 +442,11 @@ export async function accessContext(user: AuthUser) {
                 .eq('churchId', user.churchId)
                 .maybeSingle();
             if (duesBlockExam(true, row ?? null)) {
+                const need = duesNeededForExams(Number(row?.amountDue ?? 0));
                 duesProblem =
-                    row && isPartPaid(Number(row.amountDue), Number(row.amountPaid))
-                        ? `Your church has paid part of its ${year} annual dues (${money(Number(row.amountPaid))} of ${money(Number(row.amountDue))}). The rest must be paid, or the association must allow exams, before you can start.`
-                        : `Your church's ${year} annual dues are not paid yet. Ask your church admin to pay them.`;
+                    row && Number(row.amountPaid) > 0
+                        ? `Your church has paid ${money(Number(row.amountPaid))} of its ${year} annual dues (${money(Number(row.amountDue))}). At least half (${money(need)}) must be paid, or the association must allow exams, before you can start.`
+                        : `Your church's ${year} annual dues are not paid yet. At least half (${money(need)}) must be paid before you can start. Ask your church admin to pay.`;
             }
         }
     }

@@ -4,6 +4,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeSupabase, FakeDb } from './helpers/fakeSupabase.js';
 import { testUser } from './helpers/testUser.js';
+import { total } from './helpers/fees.js';
 
 let db: FakeDb;
 const flags = { enforce: true };
@@ -242,7 +243,7 @@ describe('paying exam fees for several members at once', () => {
             .send({ userIds: ['new', 'si', 'dean'] });
         expect(res.status).toBe(201);
         expect(res.body.data.amount).toBe(10000);
-        expect(createCheckout).toHaveBeenCalledWith(expect.objectContaining({ amount: '10000.00' }));
+        expect(createCheckout).toHaveBeenCalledWith(expect.objectContaining({ amount: total(10000) }));
         expect(fees()).toHaveLength(3);
         expect(fees().every((f) => f.status === 'PENDING')).toBe(true);
         expect(db.tables.online_payments[0]).toMatchObject({ purpose: 'EXAM_FEES', amount: 10000 });
@@ -311,7 +312,7 @@ describe('paying exam fees for several members at once', () => {
             checkout_url: '',
             status: 'completed',
             reference: pay.id as string,
-            amount: '5000.00',
+            amount: total(5000),
             currency: 'NGN',
         });
         const ev = (id: string) => ({
@@ -341,7 +342,7 @@ describe('paying exam fees for several members at once', () => {
             checkout_url: '',
             status: 'completed',
             reference: pay.id as string,
-            amount: '5000.00',
+            amount: total(5000),
             currency: 'NGN',
         });
         await deliver({
@@ -496,7 +497,7 @@ describe('telling people, receipts and statuses', () => {
             checkout_url: '',
             status: 'completed',
             reference: pay.id as string,
-            amount: pay.amount.toFixed(2),
+            amount: (Number(pay.amount) + Number(pay.payerFee ?? 0)).toFixed(2),
             currency: 'NGN',
         });
         await deliver({
@@ -590,7 +591,7 @@ describe('part payments and the association permission', () => {
             checkout_url: '',
             status: 'completed',
             reference: pay.id as string,
-            amount: Number(pay.amount).toFixed(2),
+            amount: (Number(pay.amount) + Number(pay.payerFee ?? 0)).toFixed(2),
             currency: 'NGN',
         });
         return deliver({
@@ -678,15 +679,21 @@ describe('part payments and the association permission', () => {
                 .post('/record')
                 .send({ userIds: ['new'] }); // their own exam fee is settled
         });
-        it('a half payment records half; the church stays blocked until the rest or a permission', async () => {
-            const res = await request(as(admin1)).post('/payments/dues/d1').send({ instalment: 'HALF' });
+        it('a quarter payment keeps the church blocked; reaching half of the dues opens exams', async () => {
+            const res = await request(as(admin1)).post('/payments/dues/d1').send({ instalment: 'QUARTER' });
             expect(res.status).toBe(201);
-            expect(res.body.data.amount).toBe(25000);
+            expect(res.body.data.amount).toBe(12500);
             await settleLatest();
-            expect(db.tables.church_dues[0]).toMatchObject({ amountPaid: 25000, paymentStatus: 'PENDING' });
+            expect(db.tables.church_dues[0]).toMatchObject({ amountPaid: 12500, paymentStatus: 'PENDING' });
             const blocked = await start();
             expect(blocked.status).toBe(402);
-            expect(blocked.body.message).toMatch(/paid part of its/);
+            expect(blocked.body.message).toMatch(/At least half/);
+            expect(blocked.body.message).toMatch(/25,000/);
+            // another quarter brings it to exactly half: exams open, though the dues are not fully paid
+            await request(as(admin1)).post('/payments/dues/d1').send({ instalment: 'QUARTER' });
+            await settleLatest();
+            expect(db.tables.church_dues[0]).toMatchObject({ amountPaid: 25000, paymentStatus: 'PENDING' });
+            expect((await start()).status).toBe(201);
         });
         it('the association can allow the whole church in, and withdraw it', async () => {
             await request(as(admin1)).post('/payments/dues/d1').send({ instalment: 'QUARTER' });

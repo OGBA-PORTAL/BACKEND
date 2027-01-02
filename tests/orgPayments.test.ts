@@ -4,6 +4,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeSupabase, FakeDb } from './helpers/fakeSupabase.js';
 import { testUser } from './helpers/testUser.js';
+import { total } from './helpers/fees.js';
 
 let db: FakeDb;
 vi.mock('../src/config/supabase.js', () => ({
@@ -88,7 +89,7 @@ const settleLatest = async () => {
         checkout_url: '',
         status: 'completed',
         reference: pay.id as string,
-        amount: Number(pay.amount).toFixed(2),
+        amount: (Number(pay.amount) + Number(pay.payerFee ?? 0)).toFixed(2),
         currency: 'NGN',
     });
     return deliver(chk, pay.id as string);
@@ -210,7 +211,7 @@ describe('paying for an organisation exam', () => {
         const res = await as(outsider).post('/exams/paid/pay', { amount: 1 });
         expect(res.status).toBe(201);
         expect(res.body.data.amount).toBe(2500);
-        expect(createCheckout).toHaveBeenCalledWith(expect.objectContaining({ amount: '2500.00' }));
+        expect(createCheckout).toHaveBeenCalledWith(expect.objectContaining({ amount: total(2500) }));
         expect(db.tables.online_payments[0]).toMatchObject({
             purpose: 'ORG_EXAM',
             organisationId: 'A',
@@ -280,7 +281,7 @@ describe('paying for an organisation exam', () => {
             checkout_url: '',
             status: 'completed',
             reference: first.id as string,
-            amount: '2500.00',
+            amount: total(2500),
             currency: 'NGN',
         });
         await deliver(String(first.checkoutId), first.id as string);

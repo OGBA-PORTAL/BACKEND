@@ -103,6 +103,7 @@ router.route('/:examId/questions/:id').delete(staff, ownsExamParam, questionCont
 router.post(
     '/:examId/pay',
     restrictTo('RA', 'CHURCH_ADMIN', 'ASSOCIATION_OFFICER', 'SYSTEM_ADMIN', 'EXTERNAL'),
+    validate({ body: v.startPaymentBody }),
     examController.payForExam,
 );
 

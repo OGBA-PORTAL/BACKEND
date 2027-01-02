@@ -211,6 +211,48 @@ describe('the payments report', () => {
         });
         expect(d.outstanding[0]).toMatchObject({ church: 'Calvary B.C', dues: 5000, examFees: 1500 });
     });
+    it('lists who owes what: the church dues, each member exam fee, each programme fee', async () => {
+        const d = (await as(officer).get('/reports/payments')).body.data;
+        const calvary = d.outstanding.find((o: { church: string }) => o.church === 'Calvary B.C');
+        const dues = calvary.items.find((i: { kind: string }) => i.kind === 'DUES');
+        expect(dues).toMatchObject({
+            who: 'Calvary B.C',
+            what: 'Annual dues 2026',
+            due: 20000,
+            paid: 15000,
+            owed: 5000,
+        });
+        expect(dues.examsOpen).toBe(true); // 15,000 of 20,000 is past half
+        const total = calvary.items.reduce((sum: number, i: { owed: number }) => sum + i.owed, 0);
+        expect(total).toBe(calvary.total);
+        expect(calvary.items.filter((i: { kind: string }) => i.kind === 'EXAM_FEE')[0].who).toMatch(/\(RA\/1\)/);
+    });
+    it('a payment where the payer covered the charge nets to the price; the gateway charge is worked out by method', async () => {
+        db.tables.online_payments.push({
+            id: 'pFee',
+            purpose: 'DUES',
+            status: 'PAID',
+            amount: 10000,
+            payerFee: 152.29,
+            payMethod: 'TRANSFER',
+            churchId: 'c1',
+            payerId: 'u1',
+            paidAt: '2026-12-15T10:00:00Z',
+            createdAt: '2026-12-15T10:00:00Z',
+        });
+        const d = (await as(officer).get('/reports/payments?stream=DUES&method=ONLINE')).body.data;
+        const line = d.lines.find((l: { id: string }) => l.id === 'pFee');
+        expect(line).toMatchObject({
+            gross: 10000,
+            payerFee: 152.29,
+            gatewayFee: 152.29,
+            gatewayFeeSource: 'ESTIMATE',
+        });
+        expect(d.summary.byStream.DUES.payerFee).toBeGreaterThanOrEqual(152.29);
+        // at the gateway: what the payer paid (price + charge) less its charge
+        const before = (await as(officer).get('/reports/payments')).body.data.withdrawals.position;
+        expect(before.received).toBeGreaterThanOrEqual(10152.29);
+    });
     it('filters by stream, method and date range', async () => {
         const dues = (await as(officer).get('/reports/payments?stream=DUES&method=MANUAL')).body.data;
         expect(dues.lines).toHaveLength(1);
