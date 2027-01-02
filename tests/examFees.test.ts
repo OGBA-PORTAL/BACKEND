@@ -722,3 +722,28 @@ describe('part payments and the association permission', () => {
         });
     });
 });
+
+describe('deleting an attempt gives the exam fee back', () => {
+    const releaseFee = async (id: string) => (await import('../src/services/examFee.service.js')).releaseFee(id);
+    const seed = (rows: object[]) => {
+        db = createFakeSupabase({ exam_fees: rows });
+    };
+    it('frees the voucher the deleted attempt used, so the member does not pay again', async () => {
+        seed([{ id: 'f1', userId: 'u1', rankLevel: 3, status: 'PAID', attemptId: 'a1' }]);
+        expect(await releaseFee('a1')).toBe('released');
+        expect(db.tables.exam_fees[0].attemptId).toBeNull();
+    });
+    it('does nothing when the attempt used no voucher', async () => {
+        seed([{ id: 'f1', userId: 'u1', rankLevel: 3, status: 'PAID', attemptId: 'a1' }]);
+        expect(await releaseFee('other')).toBe('none');
+        expect(db.tables.exam_fees[0].attemptId).toBe('a1');
+    });
+    it('leaves it alone when the member already has another unused voucher for that rank', async () => {
+        seed([
+            { id: 'f1', userId: 'u1', rankLevel: 3, status: 'PAID', attemptId: 'a1' },
+            { id: 'f2', userId: 'u1', rankLevel: 3, status: 'PAID', attemptId: null },
+        ]);
+        expect(await releaseFee('a1')).toBe('already-open');
+        expect(db.tables.exam_fees[0].attemptId).toBe('a1');
+    });
+});

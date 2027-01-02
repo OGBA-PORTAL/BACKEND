@@ -1,3 +1,4 @@
+import { releaseFee } from '../services/examFee.service.js';
 import { logger } from '../lib/logger.js';
 import { cleanAssessmentScore, computeResult, HIKING_MAX, LTC_MAX } from '../domain/grading.js';
 import { toOptionViews } from '../utils/options.js';
@@ -162,6 +163,9 @@ export const deleteResult = catchAsync(async (req: Request, res: Response, next:
     const { error: deleteError } = await supabase.from('exam_attempts').delete().eq('id', id);
 
     if (deleteError) return next(new AppError(deleteError.message, 500));
+
+    // The exam fee this sitting used up is given back, so the member can start again without paying twice.
+    await releaseFee(id as string);
 
     // Audit Log
     await logAudit({
