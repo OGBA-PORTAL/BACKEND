@@ -10,6 +10,7 @@ import {
     OnlinePurpose,
     toDecimalString,
 } from '../domain/onlinePayment.js';
+import { FEE_RULES, isPayMethod, payerFee, PayMethod } from '../domain/gatewayFees.js';
 import { isPaid, paymentStatusAfter } from '../domain/programmes.js';
 import { isAssociationLevel } from '../domain/roles.js';
 import { logger } from '../lib/logger.js';
@@ -36,6 +37,8 @@ interface Payment {
     itemAmounts?: Record<string, number> | null;
     organisationId?: string | null;
     orgAmount?: number | null;
+    /** The gateway charge the payer added on top of `amount` (0 on payments made before that was introduced). */
+    payerFee?: number | string | null;
     [key: string]: unknown;
 }
 
@@ -130,10 +133,18 @@ export interface CheckoutRequest {
     orgAmount?: number;
 }
 
-/** Records the payment, starts a Bachs checkout for it and returns where to send the payer. */
+/**
+ * Records the payment, starts a Bachs checkout for it and returns where to send the payer. The payer adds the gateway's
+ * charge on top of the price (`req.body.method` picks card or transfer; card, the dearer, when none is sent), so what
+ * is credited stays exactly the price.
+ */
 export async function beginCheckout(req: Request, c: CheckoutRequest) {
     if (!onlinePaymentsEnabled())
         throw new AppError('Online payment is not set up yet. Please pay the association directly.', 503);
+    const asked = (req.body as { method?: unknown } | undefined)?.method;
+    const method: PayMethod = isPayMethod(asked) ? asked : 'CARD';
+    const fee = payerFee(c.amount, method);
+    const total = Math.round(c.amount * 100 + fee * 100) / 100;
     const id = crypto.randomUUID();
     const { error: insertError } = await supabase.from('online_payments').insert({
         id,
@@ -143,6 +154,8 @@ export async function beginCheckout(req: Request, c: CheckoutRequest) {
         churchId: c.churchId,
         payerId: req.user.id,
         amount: c.amount,
+        payerFee: fee,
+        payMethod: method,
         currency: env.BACHS_CURRENCY,
         items: c.items ?? null,
         itemAmounts: c.itemAmounts ?? null,
@@ -158,10 +171,11 @@ export async function beginCheckout(req: Request, c: CheckoutRequest) {
 
     const checkout = await createCheckout({
         reference: id,
-        amount: toDecimalString(c.amount),
+        amount: toDecimalString(total),
         currency: env.BACHS_CURRENCY,
         idempotencyKey: `ogba-checkout-${id}`,
         metadata: { purpose: c.purpose, targetId: c.targetId, label: c.label },
+        paymentMethod: FEE_RULES[method].corridor,
     });
     await supabase
         .from('online_payments')
@@ -172,10 +186,17 @@ export async function beginCheckout(req: Request, c: CheckoutRequest) {
         action: 'ONLINE_PAYMENT_START',
         resource: 'payments',
         resourceId: id,
-        details: { purpose: c.purpose, targetId: c.targetId, amount: c.amount, items: c.items?.length },
+        details: { purpose: c.purpose, targetId: c.targetId, amount: c.amount, fee, method, items: c.items?.length },
         req,
     });
-    return { reference: id, checkoutUrl: checkout.checkout_url, amount: c.amount, currency: env.BACHS_CURRENCY };
+    return {
+        reference: id,
+        checkoutUrl: checkout.checkout_url,
+        amount: c.amount,
+        fee,
+        total,
+        currency: env.BACHS_CURRENCY,
+    };
 }
 
 /** Starts a Bachs checkout for an instalment (the full balance by default) of one due, registration or team. */
@@ -292,7 +313,11 @@ async function settle(pay: Payment, checkoutId: string, chargeId: string | null 
     if (checkout.status !== 'completed') {
         throw new AppError('Checkout not completed yet', 503); // a 5xx makes Bachs deliver the event again
     }
-    const problem = checkoutProblem(pay, checkout);
+    // the checkout total is the price plus the charge the payer added
+    const problem = checkoutProblem(
+        { ...pay, amount: Math.round(Number(pay.amount) * 100 + Number(pay.payerFee ?? 0) * 100) / 100 },
+        checkout,
+    );
     if (problem) {
         await supabase.from('online_payments').update({ status: 'REVIEW', reviewReason: problem }).eq('id', pay.id);
         logger.error({ paymentId: pay.id, problem }, 'online payment needs review');
@@ -361,12 +386,19 @@ export async function handleEvent(event: BachsEvent): Promise<void> {
 export async function paymentStatus(req: Request, checkoutId: string) {
     const { data: pay } = await supabase
         .from('online_payments')
-        .select('id, purpose, status, amount, currency, payerId, churchId, paidAt')
+        .select('id, purpose, status, amount, payerFee, currency, payerId, churchId, paidAt')
         .eq('checkoutId', checkoutId)
         .maybeSingle();
     if (!pay) throw new AppError('Payment not found', 404);
     const mine = pay.payerId === req.user.id;
     const church = req.user.role === 'CHURCH_ADMIN' && pay.churchId === req.user.churchId;
     if (!mine && !church && !isAssociationLevel(req.user.role)) throw forbid();
-    return { id: pay.id, status: pay.status, purpose: pay.purpose, amount: Number(pay.amount), currency: pay.currency };
+    return {
+        id: pay.id,
+        status: pay.status,
+        purpose: pay.purpose,
+        amount: Number(pay.amount),
+        fee: Number(pay.payerFee ?? 0),
+        currency: pay.currency,
+    };
 }

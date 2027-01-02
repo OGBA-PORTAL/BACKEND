@@ -26,7 +26,10 @@ export interface PaymentLine {
     payer: string;
     description: string;
     reference: string;
+    /** What is credited to the dues / fee / programme (the price), without the charge the payer added. */
     gross: number;
+    /** The gateway's charge the payer paid on top of the price; 0 on older payments and on hand-recorded ones. */
+    payerFee: number;
     gatewayFee: number | null;
     gatewayFeeSource: FeeSource;
     /** Our per-head fee on an organisation's exam payment; 0 elsewhere. */
@@ -83,24 +86,37 @@ export function gatewayPosition(
     };
 }
 
-/** What the association keeps from one line after the gateway's charge (organisation money is not ours). */
+/**
+ * What the association keeps from one line: the price (or, for an organisation's exam, our fee), plus the charge the
+ * payer added, less what the gateway actually took. When the payer covered the charge this is the price, to the kobo.
+ */
 export function netToAssociation(l: PaymentLine): number {
     const fee = l.gatewayFee ?? 0;
-    return round2(l.stream === 'ORG_EXAM' ? l.portalFee - fee : l.gross - fee);
+    return round2((l.stream === 'ORG_EXAM' ? l.portalFee : l.gross) + l.payerFee - fee);
 }
 
 export interface Totals {
     count: number;
     gross: number;
+    payerFee: number;
     gatewayFee: number;
     portalFee: number;
     owedToOrganisations: number;
     net: number;
 }
-const emptyTotals = (): Totals => ({ count: 0, gross: 0, gatewayFee: 0, portalFee: 0, owedToOrganisations: 0, net: 0 });
+const emptyTotals = (): Totals => ({
+    count: 0,
+    gross: 0,
+    payerFee: 0,
+    gatewayFee: 0,
+    portalFee: 0,
+    owedToOrganisations: 0,
+    net: 0,
+});
 function add(t: Totals, l: PaymentLine) {
     t.count += 1;
     t.gross = round2(t.gross + l.gross);
+    t.payerFee = round2(t.payerFee + l.payerFee);
     t.gatewayFee = round2(t.gatewayFee + (l.gatewayFee ?? 0));
     t.portalFee = round2(t.portalFee + l.portalFee);
     t.owedToOrganisations = round2(t.owedToOrganisations + l.owedToOrganisation);

@@ -19,6 +19,8 @@ export interface CheckoutInput {
     currency: string;
     idempotencyKey: string;
     metadata: Record<string, string>;
+    /** Limits the checkout page to one way of paying, so the charge the payer was quoted is the charge Bachs takes. */
+    paymentMethod?: 'NGN_CARD' | 'NGN_BANK_TRANSFER';
 }
 export interface Checkout {
     checkout_id: string;
@@ -42,6 +44,7 @@ export async function createCheckout(i: CheckoutInput): Promise<Checkout> {
             pricing: { currency: i.currency, amount: i.amount },
             reference: i.reference,
             metadata: i.metadata,
+            ...(i.paymentMethod ? { payment_method_types: [i.paymentMethod] } : {}),
             ...returnUrls,
         },
         { idempotencyKey: i.idempotencyKey },

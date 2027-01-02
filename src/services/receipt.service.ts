@@ -10,6 +10,8 @@ interface PayRow {
     churchId: string | null;
     payerId: string | null;
     amount: number;
+    /** The gateway charge the payer added on top of the price (0 on older payments). */
+    payerFee?: number | string | null;
     currency: string;
     status: string;
     paidAt: string | null;
@@ -155,6 +157,8 @@ export async function receiptFor(user: AuthUser, id: string) {
         purpose: pay.purpose,
         label: PURPOSE_NAME[pay.purpose],
         amount: Number(pay.amount),
+        fee: Number(pay.payerFee ?? 0),
+        total: Math.round(Number(pay.amount) * 100 + Number(pay.payerFee ?? 0) * 100) / 100,
         currency: pay.currency,
         paidAt: pay.paidAt,
         chargeId: pay.chargeId,

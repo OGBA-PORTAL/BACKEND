@@ -4,6 +4,7 @@ import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeSupabase, FakeDb } from './helpers/fakeSupabase.js';
 import { testUser } from './helpers/testUser.js';
+import { total } from './helpers/fees.js';
 
 let db: FakeDb;
 vi.mock('../src/config/supabase.js', () => ({ supabase: { from: (t: string) => db.from(t) } }));
@@ -146,7 +147,7 @@ describe('starting an online payment', () => {
         expect(res.body.data.checkoutUrl).toBe('https://checkout.example/c/1');
         expect(res.body.data.amount).toBe(30000);
         expect(createCheckout).toHaveBeenCalledWith(
-            expect.objectContaining({ amount: '30000.00', currency: 'NGN', reference: row().id }),
+            expect.objectContaining({ amount: total(30000), currency: 'NGN', reference: row().id }),
         );
         expect(row()).toMatchObject({ purpose: 'DUES', status: 'PENDING', checkoutId: 'chk_1', payerId: 'ca1' });
         expect(row().idempotencyKey).toBe(`ogba-checkout-${row().id}`);
@@ -177,7 +178,7 @@ describe('starting an online payment', () => {
 });
 
 describe('Bachs webhook', () => {
-    const paid = (amount = '30000.00', status = 'completed') =>
+    const paid = (amount = total(30000), status = 'completed') =>
         getCheckout.mockImplementation(async (id) => ({
             checkout_id: id,
             checkout_url: '',
@@ -227,15 +228,15 @@ describe('Bachs webhook', () => {
     it('does not trust the event: a payment is held for review when Bachs reports a different amount', async () => {
         await start('/dues/d1');
         paid('100.00');
-        const res = await deliver(succeeded('evt_1', row() as never, { amount: '30000.00' }));
+        const res = await deliver(succeeded('evt_1', row() as never, { amount: total(30000) }));
         expect(res.status).toBe(200);
         expect(db.tables.church_dues[0].amountPaid).toBe(20000);
         expect(row()).toMatchObject({ status: 'REVIEW' });
-        expect(row().reviewReason).toMatch(/expected 30000.00/);
+        expect(row().reviewReason).toMatch(new RegExp(`expected ${total(30000)}`));
     });
     it('asks Bachs to deliver again (5xx) while the checkout is not yet completed, then settles on redelivery', async () => {
         await start('/dues/d1');
-        paid('30000.00', 'open');
+        paid(total(30000), 'open');
         expect((await deliver(succeeded('evt_1', row() as never))).status).toBeGreaterThanOrEqual(500);
         expect(row().status).toBe('PENDING');
         expect(db.tables.payment_events).toHaveLength(0);
@@ -259,7 +260,7 @@ describe('Bachs webhook', () => {
             checkout_url: '',
             status: 'completed',
             reference: row().id,
-            amount: '3000.00',
+            amount: total(3000),
             currency: 'NGN',
         }));
         await deliver(succeeded('evt_1', row() as never));
@@ -272,7 +273,7 @@ describe('Bachs webhook', () => {
             checkout_url: '',
             status: 'completed',
             reference: row().id,
-            amount: '10000.00',
+            amount: total(10000),
             currency: 'NGN',
         }));
         await deliver(succeeded('evt_1', row() as never));
