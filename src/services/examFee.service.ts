@@ -502,6 +502,29 @@ export async function assertCanStart(user: AuthUser, exam: { title?: string; ran
     return access.feeId ?? null;
 }
 
+/**
+ * Gives back the voucher a deleted attempt used up, so a reset exam does not ask the member to pay again. Skipped when
+ * the member already has another unused voucher for that rank (one open voucher per rank), which then serves.
+ */
+export async function releaseFee(attemptId: string): Promise<'released' | 'none' | 'already-open'> {
+    const { data: used } = await supabase
+        .from('exam_fees')
+        .select('id, userId, rankLevel')
+        .eq('attemptId', attemptId)
+        .maybeSingle();
+    if (!used) return 'none';
+    const { data: open } = await supabase
+        .from('exam_fees')
+        .select('id')
+        .eq('userId', used.userId)
+        .eq('rankLevel', used.rankLevel)
+        .is('attemptId', null)
+        .maybeSingle();
+    if (open) return 'already-open';
+    await supabase.from('exam_fees').update({ attemptId: null }).eq('id', used.id);
+    return 'released';
+}
+
 /** Uses up the voucher for the attempt just created. Only the first call wins. */
 export async function consumeFee(feeId: string, attemptId: string) {
     await supabase.from('exam_fees').update({ attemptId }).eq('id', feeId).is('attemptId', null);
